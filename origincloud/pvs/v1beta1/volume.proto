@@ -203,6 +203,11 @@ message Volume {
   // How the volume is encrypted at rest; unset for a volume that isn't
   // encrypted.
   Encryption encryption = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // For a volume made by ImportVolume, the SHA-256 of its source file as
+  // it was served, before any conversion: 64 lowercase hex digits. Empty
+  // for a volume that wasn't imported, and while its import is under way.
+  string source_sha256 = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // How a volume is encrypted at rest: with a data key of its own, which the
@@ -299,6 +304,14 @@ message ImportVolumeRequest {
   // The URL of the disk image, which the platform downloads over HTTP or
   // HTTPS: it must be reachable from the platform.
   string source_url = 3 [(google.api.field_behavior) = REQUIRED];
+
+  // The SHA-256 the file at `source_url` must have, as it is served and
+  // before any conversion: 64 lowercase hex digits, as in a vendor's
+  // `SHA256SUMS`. A file with another digest fails the import, with both
+  // digests in the operation's error, and leaves no usable volume. Empty
+  // to take the file as served; the volume's `source_sha256` shows its
+  // digest either way.
+  string source_sha256 = 5 [(google.api.field_behavior) = OPTIONAL];
 
   // A UUID; a repeat with the same id returns the first request's
   // operation instead of importing twice.
