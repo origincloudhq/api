@@ -87,6 +87,13 @@ message Image {
     STATE_UNSPECIFIED = 0;
     // Instances can be launched from it.
     AVAILABLE = 1;
+    // A newer build replaced it in its family. A launch by its name still
+    // works; its family no longer resolves to it. A public image only.
+    DEPRECATED = 2;
+    // Its retention after deprecation has passed: a new launch from it is
+    // refused with `FAILED_PRECONDITION`. Instances already launched from it
+    // run, stop and start as before. A public image only.
+    OBSOLETE = 3;
   }
 
   // The image's resource name.

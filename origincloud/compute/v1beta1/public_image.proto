@@ -6,6 +6,7 @@ import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
 import "origincloud/compute/v1beta1/image.proto";
 
 // The catalog of public images: the platform's images, in each zone, that
@@ -76,6 +77,15 @@ message PublicImage {
 
   // Whether `image_family` launches this image now.
   bool family_current = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // When a newer build of its family replaced it, and `state` became
+  // `DEPRECATED`; unset while it hasn't been replaced.
+  google.protobuf.Timestamp deprecate_time = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // When `state` becomes `OBSOLETE` and new launches from it are refused:
+  // its deprecation plus the platform's retention period. Unset while it
+  // hasn't been replaced.
+  google.protobuf.Timestamp obsolete_time = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // A disk of a public image.
