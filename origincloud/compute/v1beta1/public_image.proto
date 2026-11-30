@@ -86,6 +86,15 @@ message PublicImage {
   // its deprecation plus the platform's retention period. Unset while it
   // hasn't been replaced.
   google.protobuf.Timestamp obsolete_time = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The URL the image's disk file was downloaded from when the image was
+  // made. Empty for an image that doesn't record one.
+  string source_uri = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The SHA-256 of the file at `source_uri` as it was downloaded, before
+  // any conversion: 64 lowercase hex digits, comparable with the vendor's
+  // `SHA256SUMS`. Set with `source_uri`, and empty without it.
+  string source_sha256 = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // A disk of a public image.
