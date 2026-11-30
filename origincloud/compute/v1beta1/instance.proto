@@ -154,6 +154,44 @@ service InstanceService {
       metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
     };
   }
+
+  // Returns an instance's user data: what cloud-init in the guest reads at
+  // its first boot, as the launch or the last `SetInstanceUserData` gave
+  // it, and empty for an instance without any. Needs
+  // `compute.instance.get_user_data` on the instance; no other method
+  // shows user data, and `compute.instance.get` doesn't include it.
+  rpc GetInstanceUserData(GetInstanceUserDataRequest) returns (InstanceUserData) {
+    option (google.api.http) = {get: "/v1beta1/{name=projects/*/zones/*/instances/*/userData}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Replaces an instance's user data, or removes it when `user_data` is
+  // empty. Only a `STOPPED` instance's user data changes; any other state
+  // is refused with `FAILED_PRECONDITION`. The guest is served the new
+  // user data from its next start, but cloud-init runs most of it, such as
+  // a script, `packages` and `runcmd`, only once per instance, at its first
+  // boot. Needs `compute.instance.set_user_data` on the instance and, for
+  // an instance that runs as a service account,
+  // `iam.service_account.act_as` on the organization as well: user data
+  // runs as root, which can use the account's credentials. The operation
+  // is done once the change is recorded, and resolves to the instance,
+  // which doesn't show its user data.
+  //
+  // (-- api-linter: core::0134::synonyms=disabled
+  //     aip.dev/not-precedent: it replaces the user data whole, with no field mask, and only while the instance is stopped. --)
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: the operation resolves to the instance, as its start and stop do, so that the change never sends the user data back. --)
+  rpc SetInstanceUserData(SetInstanceUserDataRequest) returns (google.longrunning.Operation) {
+    option (google.api.http) = {
+      post: "/v1beta1/{name=projects/*/zones/*/instances/*/userData}:set"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name,user_data";
+    option (google.longrunning.operation_info) = {
+      response_type: "Instance"
+      metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
+    };
+  }
 }
 
 // A virtual machine in one zone.
@@ -578,6 +616,9 @@ message UpdateInstanceRequest {
 }
 
 // The request for DeleteInstance.
+//
+// (-- api-linter: core::0135::force-field=disabled
+//     aip.dev/not-precedent: an instance's only child is its user data, which is part of it and goes with it. --)
 message DeleteInstanceRequest {
   // The instance to terminate.
   string name = 1 [
@@ -604,6 +645,59 @@ message StartInstanceRequest {
   // A UUID; a repeat with the same id returns the first request's
   // operation.
   string request_id = 2 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// An instance's user data: the configuration cloud-init in the guest reads
+// at its first boot, served to the guest by the instance metadata service.
+// Anyone on the instance can read it, so it is no place for a secret.
+message InstanceUserData {
+  option (google.api.resource) = {
+    type: "compute.origincloudapis.eu/InstanceUserData"
+    pattern: "projects/{project}/zones/{zone}/instances/{instance}/userData"
+    plural: "instanceUserData"
+    singular: "instanceUserData"
+  };
+
+  // The user data's resource name,
+  // `projects/{project}/zones/{zone}/instances/{instance}/userData`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+
+  // The user data, at most 16384 bytes; empty for an instance without
+  // any.
+  bytes user_data = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// The request for GetInstanceUserData.
+message GetInstanceUserDataRequest {
+  // The user data to return,
+  // `projects/{project}/zones/{zone}/instances/{instance}/userData`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "compute.origincloudapis.eu/InstanceUserData"
+  ];
+}
+
+// The request for SetInstanceUserData.
+message SetInstanceUserDataRequest {
+  // The user data to replace,
+  // `projects/{project}/zones/{zone}/instances/{instance}/userData`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "compute.origincloudapis.eu/InstanceUserData"
+  ];
+
+  // The new user data, at most 16384 bytes once decoded; larger is refused
+  // with `INVALID_ARGUMENT`. Empty removes the instance's user data. Any
+  // format cloud-init accepts, such as `#cloud-config`, a `#!` script, MIME
+  // multipart or gzip; nothing but its size is checked.
+  bytes user_data = 2 [(google.api.field_behavior) = OPTIONAL];
+
+  // A UUID; a repeat with the same id returns the first request's
+  // operation instead of changing the user data again.
+  string request_id = 3 [
     (google.api.field_info).format = UUID4,
     (google.api.field_behavior) = OPTIONAL
   ];
