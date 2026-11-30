@@ -35,7 +35,10 @@ service VpnConnectionService {
   // customer gateway of the same project, in the zone's region. Refused
   // with `INVALID_ARGUMENT` when the customer gateway doesn't suit the
   // type, and for remote prefixes that aren't allowed. The operation is
-  // done once the change is recorded.
+  // done once the change is recorded. The platform generates the
+  // connection's preshared key, and for `WIREGUARD` the gateway side's key
+  // pair; this response's `pre_shared_key` is the only place the
+  // preshared key is ever shown.
   rpc CreateVpnConnection(CreateVpnConnectionRequest) returns (google.longrunning.Operation) {
     option (google.api.http) = {
       post: "/v1beta1/{parent=projects/*/zones/*}/vpnConnections"
@@ -56,6 +59,24 @@ service VpnConnectionService {
       body: "vpn_connection"
     };
     option (google.api.method_signature) = "vpn_connection,update_mask";
+    option (google.longrunning.operation_info) = {
+      response_type: "VpnConnection"
+      metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
+    };
+  }
+
+  // Replaces a VPN connection's preshared key with a newly generated one
+  // and, on a `WIREGUARD` connection, the gateway side's key pair, so its
+  // `wireguard_public_key` changes too. The response's `pre_shared_key` is
+  // the only place the new key is ever shown; a caller that loses it
+  // rotates again. The previous key stops working once the operation is
+  // done. Needs `network.vpn_connection.rotate_key` on the connection.
+  rpc RotateVpnConnectionKey(RotateVpnConnectionKeyRequest) returns (google.longrunning.Operation) {
+    option (google.api.http) = {
+      post: "/v1beta1/{name=projects/*/zones/*/vpnConnections/*}:rotateKey"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name";
     option (google.longrunning.operation_info) = {
       response_type: "VpnConnection"
       metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
@@ -158,11 +179,22 @@ message VpnConnection {
   // Refused on a `WIREGUARD` connection.
   IpsecProfile ipsec_profile = 6 [(google.api.field_behavior) = OPTIONAL];
 
-  // The preshared key both ends authenticate with. Always empty for now.
+  // The preshared key both ends authenticate with: 32 random bytes,
+  // base64-encoded (44 characters), as WireGuard writes a preshared key and
+  // as the far end's IPsec configuration takes it. Set only in the response
+  // that created the connection or rotated its key, and empty everywhere
+  // else: in a Get, a List, a later GetOperation of that same operation, and
+  // the response to a repeat of that request with the same `request_id`.
+  // (-- api-linter: core::0140::base64=disabled
+  //     aip.dev/not-precedent: the key is the text WireGuard's tools and
+  //     IPsec configurations take; a string keeps it that text on every
+  //     client instead of bytes each one encodes. --)
   string pre_shared_key = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // The gateway side's WireGuard public key for this connection, as
-  // WireGuard writes it, on a `WIREGUARD` connection. Always empty for now.
+  // WireGuard writes it, on a `WIREGUARD` connection: the far end's peer
+  // public key. Not a secret; generated with the connection and replaced
+  // when its key is rotated. Empty on an `IPSEC` connection.
   // (-- api-linter: core::0140::base64=disabled
   //     aip.dev/not-precedent: the key is the text WireGuard's tools print
   //     and its configuration files hold; a string keeps it that text on
@@ -247,7 +279,8 @@ message CreateVpnConnectionRequest {
   VpnConnection vpn_connection = 2 [(google.api.field_behavior) = REQUIRED];
 
   // A UUID; a repeat with the same id returns the first request's
-  // operation instead of creating a second VPN connection.
+  // operation, without the preshared key, instead of creating a second VPN
+  // connection.
   string request_id = 3 [
     (google.api.field_info).format = UUID4,
     (google.api.field_behavior) = OPTIONAL
@@ -266,6 +299,22 @@ message UpdateVpnConnectionRequest {
   // A UUID; a repeat with the same id returns the first request's
   // operation instead of changing the VPN connection again.
   string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// The request for RotateVpnConnectionKey.
+message RotateVpnConnectionKeyRequest {
+  // The VPN connection whose key to rotate.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "network.origincloudapis.eu/VpnConnection"
+  ];
+
+  // A UUID; a repeat with the same id returns the first request's
+  // operation, without the key, instead of rotating it again.
+  string request_id = 2 [
     (google.api.field_info).format = UUID4,
     (google.api.field_behavior) = OPTIONAL
   ];
