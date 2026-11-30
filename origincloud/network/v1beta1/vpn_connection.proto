@@ -1,0 +1,288 @@
+syntax = "proto3";
+
+package origincloud.network.v1beta1;
+
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/field_info.proto";
+import "google/api/resource.proto";
+import "google/longrunning/operations.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "origincloud/longrunning/v1beta1/operations.proto";
+
+// VPN connections: a site-to-site VPN tunnel between a VPN gateway, a VPC's
+// end, and a customer gateway, the far end in your own network. A
+// connection carries traffic between the VPC and the prefixes it names
+// behind the far end.
+service VpnConnectionService {
+  option (google.api.default_host) = "network.origincloudapis.eu";
+
+  // Returns a VPN connection.
+  rpc GetVpnConnection(GetVpnConnectionRequest) returns (VpnConnection) {
+    option (google.api.http) = {get: "/v1beta1/{name=projects/*/zones/*/vpnConnections/*}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Lists the VPN connections in a zone, oldest first.
+  rpc ListVpnConnections(ListVpnConnectionsRequest) returns (ListVpnConnectionsResponse) {
+    option (google.api.http) = {get: "/v1beta1/{parent=projects/*/zones/*}/vpnConnections"};
+    option (google.api.method_signature) = "parent";
+  }
+
+  // Creates a VPN connection between a VPN gateway of the zone and a
+  // customer gateway of the same project, in the zone's region. Refused
+  // with `INVALID_ARGUMENT` when the customer gateway doesn't suit the
+  // type, and for remote prefixes that aren't allowed. The operation is
+  // done once the change is recorded.
+  rpc CreateVpnConnection(CreateVpnConnectionRequest) returns (google.longrunning.Operation) {
+    option (google.api.http) = {
+      post: "/v1beta1/{parent=projects/*/zones/*}/vpnConnections"
+      body: "vpn_connection"
+    };
+    option (google.api.method_signature) = "parent,vpn_connection";
+    option (google.longrunning.operation_info) = {
+      response_type: "VpnConnection"
+      metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
+    };
+  }
+
+  // Changes a VPN connection's remote prefixes, IPsec profile and tags.
+  // The operation is done once the change is recorded.
+  rpc UpdateVpnConnection(UpdateVpnConnectionRequest) returns (google.longrunning.Operation) {
+    option (google.api.http) = {
+      patch: "/v1beta1/{vpn_connection.name=projects/*/zones/*/vpnConnections/*}"
+      body: "vpn_connection"
+    };
+    option (google.api.method_signature) = "vpn_connection,update_mask";
+    option (google.longrunning.operation_info) = {
+      response_type: "VpnConnection"
+      metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
+    };
+  }
+
+  // Deletes a VPN connection. Routes to its VPN gateway stay. The operation
+  // is done once the change is recorded.
+  rpc DeleteVpnConnection(DeleteVpnConnectionRequest) returns (google.longrunning.Operation) {
+    option (google.api.http) = {delete: "/v1beta1/{name=projects/*/zones/*/vpnConnections/*}"};
+    option (google.api.method_signature) = "name";
+    option (google.longrunning.operation_info) = {
+      response_type: "google.protobuf.Empty"
+      metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
+    };
+  }
+}
+
+// A site-to-site VPN tunnel between a VPN gateway and a customer gateway.
+message VpnConnection {
+  option (google.api.resource) = {
+    type: "network.origincloudapis.eu/VpnConnection"
+    pattern: "projects/{project}/zones/{zone}/vpnConnections/{vpn_connection}"
+    plural: "vpnConnections"
+    singular: "vpnConnection"
+  };
+
+  // The tunnel's technology.
+  enum Type {
+    // Not set.
+    TYPE_UNSPECIFIED = 0;
+    // IKEv2 with a preshared key, route-based, its ESP packets always
+    // encapsulated in UDP. Needs a customer gateway with an address and
+    // without a WireGuard public key.
+    IPSEC = 1;
+    // WireGuard, with a preshared key on top of the key pairs. Needs a
+    // customer gateway with a WireGuard public key.
+    WIREGUARD = 2;
+  }
+
+  // A fixed set of IPsec algorithms the gateway offers and accepts.
+  enum IpsecProfile {
+    // Not set: `MODERN` for an IPsec connection, and the only value of a
+    // WireGuard connection.
+    IPSEC_PROFILE_UNSPECIFIED = 0;
+    // IKE `aes256gcm16-prfsha384-ecp384`, ESP `aes256gcm16-ecp384`.
+    MODERN = 1;
+    // IKE `aes256-sha256-modp2048`, ESP `aes256-sha256-modp2048`, for
+    // devices that don't support `MODERN`.
+    COMPATIBLE = 2;
+  }
+
+  // Whether the tunnel carries traffic.
+  enum TunnelState {
+    // Not set.
+    TUNNEL_STATE_UNSPECIFIED = 0;
+    // The tunnel carries no traffic: it isn't established yet, or no
+    // handshake has succeeded recently.
+    DOWN = 1;
+    // The tunnel is established.
+    UP = 2;
+  }
+
+  // The connection's resource name.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+
+  // The full name of the VPN gateway the tunnel ends at on the VPC's side,
+  // in the connection's zone and project.
+  string vpn_gateway = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = IMMUTABLE,
+    (google.api.resource_reference).type = "network.origincloudapis.eu/VpnGateway"
+  ];
+
+  // The full name of the customer gateway the tunnel ends at on your side,
+  // of the same project, in the zone's region. While a connection names it,
+  // the customer gateway can't be deleted.
+  string customer_gateway = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = IMMUTABLE,
+    (google.api.resource_reference).type = "network.origincloudapis.eu/CustomerGateway"
+  ];
+
+  // The tunnel's technology.
+  Type type = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = IMMUTABLE
+  ];
+
+  // The prefixes behind the far end that the tunnel carries traffic to, 1
+  // to 20, each in CIDR notation with no bits set past its length, such as
+  // `198.51.100.0/24`. Only IPv4 prefixes are supported so far: an IPv6 prefix
+  // is refused with `INVALID_ARGUMENT`. A prefix may not overlap the VPC's
+  // IPv4 range, another prefix of the list, or a prefix of another
+  // connection of the same VPN gateway, and may not be the default route
+  // (an all-zero address with prefix length 0).
+  repeated string remote_prefixes = 5 [(google.api.field_behavior) = REQUIRED];
+
+  // The IPsec algorithms of an `IPSEC` connection; `MODERN` when not set.
+  // Refused on a `WIREGUARD` connection.
+  IpsecProfile ipsec_profile = 6 [(google.api.field_behavior) = OPTIONAL];
+
+  // The preshared key both ends authenticate with. Always empty for now.
+  string pre_shared_key = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The gateway side's WireGuard public key for this connection, as
+  // WireGuard writes it, on a `WIREGUARD` connection. Always empty for now.
+  // (-- api-linter: core::0140::base64=disabled
+  //     aip.dev/not-precedent: the key is the text WireGuard's tools print
+  //     and its configuration files hold; a string keeps it that text on
+  //     every client instead of bytes each one encodes. --)
+  string wireguard_public_key = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Where your device reaches the gateway on a `WIREGUARD` connection: the
+  // VPN gateway's floating IP and this connection's own UDP port, written
+  // `<address>:<port>`. Empty on an `IPSEC` connection.
+  string wireguard_endpoint = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Whether the tunnel carries traffic. `DOWN` until the gateway reports
+  // otherwise.
+  TunnelState tunnel_state = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // When the tunnel's last handshake succeeded; not set before the first.
+  google.protobuf.Timestamp last_handshake_time = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // When the VPN connection was created.
+  google.protobuf.Timestamp create_time = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The principal that created the VPN connection, by its full name on iam:
+  // `//iam.origincloudapis.eu/users/{user}`,
+  // `//iam.origincloudapis.eu/organizations/{organization}/serviceAccounts/{service_account}`,
+  // or a platform service agent's or service's name when the platform did.
+  string creator = 13 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "*"
+  ];
+
+  // Labels of your own, at most 50. The `origin:name` tag is the name the
+  // console shows.
+  map<string, string> tags = 14 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The request for GetVpnConnection.
+message GetVpnConnectionRequest {
+  // The VPN connection to return.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "network.origincloudapis.eu/VpnConnection"
+  ];
+}
+
+// The request for ListVpnConnections.
+message ListVpnConnectionsRequest {
+  // The zone whose VPN connections to list,
+  // `projects/{project}/zones/{zone}`.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "network.origincloudapis.eu/VpnConnection"
+  ];
+
+  // The most VPN connections to return; the server clamps it, and 0 means
+  // its default.
+  int32 page_size = 2 [(google.api.field_behavior) = OPTIONAL];
+
+  // A previous response's `next_page_token`, for the page after it.
+  string page_token = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The response for ListVpnConnections.
+message ListVpnConnectionsResponse {
+  // The VPN connections on this page.
+  repeated VpnConnection vpn_connections = 1;
+
+  // The token for the next page; empty on the last one.
+  string next_page_token = 2;
+}
+
+// The request for CreateVpnConnection.
+message CreateVpnConnectionRequest {
+  // The zone to create the VPN connection in, its VPN gateway's,
+  // `projects/{project}/zones/{zone}`.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "network.origincloudapis.eu/VpnConnection"
+  ];
+
+  // The connection to create: its VPN gateway, customer gateway, type and
+  // remote prefixes, and optionally its IPsec profile and tags.
+  VpnConnection vpn_connection = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // A UUID; a repeat with the same id returns the first request's
+  // operation instead of creating a second VPN connection.
+  string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// The request for UpdateVpnConnection.
+message UpdateVpnConnectionRequest {
+  // The VPN connection, by its name, with the fields to change.
+  VpnConnection vpn_connection = 1 [(google.api.field_behavior) = REQUIRED];
+
+  // The fields to change: `remote_prefixes`, `ipsec_profile`, `tags`, or
+  // `*`.
+  google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // A UUID; a repeat with the same id returns the first request's
+  // operation instead of changing the VPN connection again.
+  string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// The request for DeleteVpnConnection.
+message DeleteVpnConnectionRequest {
+  // The VPN connection to delete.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "network.origincloudapis.eu/VpnConnection"
+  ];
+
+  // A UUID; a repeat with the same id returns the first request's
+  // operation.
+  string request_id = 2 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
