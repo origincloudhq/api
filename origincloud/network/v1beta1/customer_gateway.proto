@@ -33,8 +33,9 @@ service CustomerGatewayService {
 
   // Creates a customer gateway with a public IPv4 address, a WireGuard
   // public key, or both. Refused with `INVALID_ARGUMENT` for an address in
-  // a private, shared, reserved or platform range, and for a key that isn't
-  // a WireGuard public key. The operation is done once the change is
+  // a private, shared, reserved or platform range, for a key that isn't
+  // a WireGuard public key, and for a WireGuard port outside 1 to 65535 or
+  // without a key and an address. The operation is done once the change is
   // recorded.
   rpc CreateCustomerGateway(CreateCustomerGatewayRequest) returns (google.longrunning.Operation) {
     option (google.api.http) = {
@@ -76,7 +77,7 @@ service CustomerGatewayService {
 }
 
 // The far end of a site-to-site VPN tunnel. A different device, or the same
-// device with a new address or key, is a new customer gateway.
+// device with a new address, key or port, is a new customer gateway.
 message CustomerGateway {
   option (google.api.resource) = {
     type: "network.origincloudapis.eu/CustomerGateway"
@@ -129,6 +130,18 @@ message CustomerGateway {
   // Labels of your own, at most 50. The `origin:name` tag is the name the
   // console shows.
   map<string, string> tags = 7 [(google.api.field_behavior) = OPTIONAL];
+
+  // The UDP port the device's WireGuard listens on, 1 to 65535: its
+  // `ListenPort`. Only with `wireguard_public_key` and `ip_address`; none
+  // of them can be added later. With it, the VPN gateway starts the tunnel
+  // too, also after it moves to another host. Without it, only the device
+  // starts it: after a move, the tunnel is down until the device's
+  // next handshake, about 15 seconds after it sends traffic that gets no
+  // answer, otherwise up to about 2 minutes. 0 or unset: not set.
+  int32 wireguard_port = 8 [
+    (google.api.field_behavior) = IMMUTABLE,
+    (google.api.field_behavior) = OPTIONAL
+  ];
 }
 
 // The request for GetCustomerGateway.
@@ -176,7 +189,7 @@ message CreateCustomerGatewayRequest {
   ];
 
   // The customer gateway to create: its address, its WireGuard public key
-  // or both, and optionally its display name and tags.
+  // or both, and optionally its WireGuard port, display name and tags.
   CustomerGateway customer_gateway = 2 [(google.api.field_behavior) = REQUIRED];
 
   // A UUID; a repeat with the same id returns the first request's
