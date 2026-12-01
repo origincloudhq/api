@@ -12,9 +12,9 @@ import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 import "origincloud/longrunning/v1beta1/operations.proto";
 
-// VPN gateways: a VPC's end of its site-to-site VPN tunnels. A gateway
-// holds a floating IP, the public address the tunnels to your own network
-// use. A VPC has at most one VPN gateway.
+// VPN gateways: a VPC's end of its site-to-site VPN tunnels, in one zone.
+// A gateway holds no address: each of its VPN connections ends on a
+// floating IP of its own. A VPC may have several VPN gateways.
 service VpnGatewayService {
   option (google.api.default_host) = "network.origincloudapis.eu";
 
@@ -30,10 +30,9 @@ service VpnGatewayService {
     option (google.api.method_signature) = "parent";
   }
 
-  // Creates a VPN gateway in a VPC that has none, holding a floating IP of
-  // the same project and zone that has no association and that no NAT
-  // gateway or other VPN gateway holds. The operation is done once the
-  // change is recorded.
+  // Creates a VPN gateway in a VPC, in the zone of `parent`. A VPC may have
+  // several, up to the `max_vpn_gateways` quota. The operation is done once
+  // the change is recorded.
   rpc CreateVpnGateway(CreateVpnGatewayRequest) returns (google.longrunning.Operation) {
     option (google.api.http) = {
       post: "/v1beta1/{parent=projects/*/zones/*}/vpnGateways"
@@ -60,9 +59,9 @@ service VpnGatewayService {
     };
   }
 
-  // Deletes a VPN gateway. Its floating IP stays allocated. Refused with
-  // `FAILED_PRECONDITION` while a VPN connection or a route names the
-  // gateway. The operation is done once the change is recorded.
+  // Deletes a VPN gateway. Refused with `FAILED_PRECONDITION` while a VPN
+  // connection or a route names the gateway. The operation is done once the
+  // change is recorded.
   rpc DeleteVpnGateway(DeleteVpnGatewayRequest) returns (google.longrunning.Operation) {
     option (google.api.http) = {delete: "/v1beta1/{name=projects/*/zones/*/vpnGateways/*}"};
     option (google.api.method_signature) = "name";
@@ -75,6 +74,10 @@ service VpnGatewayService {
 
 // A VPC's end of its site-to-site VPN tunnels.
 message VpnGateway {
+  // A gateway's address became each connection's own.
+  reserved 3;
+  reserved "floating_ip";
+
   option (google.api.resource) = {
     type: "network.origincloudapis.eu/VpnGateway"
     pattern: "projects/{project}/zones/{zone}/vpnGateways/{vpn_gateway}"
@@ -89,7 +92,8 @@ message VpnGateway {
     // The gateway is recorded and waits for a host of its zone to serve it.
     // Its tunnels can't carry traffic yet.
     PLACING = 1;
-    // A host serves the gateway and announces its floating IP.
+    // A host serves the gateway and announces its connections' floating
+    // IPs.
     ACTIVE = 2;
     // No host of the zone can serve the gateway now. It is served as soon as
     // one can.
@@ -100,21 +104,11 @@ message VpnGateway {
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
 
   // The full name of the VPC the gateway serves, of the same project, in
-  // the zone's region. A VPC has at most one VPN gateway.
+  // the zone's region. A VPC may have several VPN gateways.
   string vpc = 2 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.field_behavior) = IMMUTABLE,
     (google.api.resource_reference).type = "network.origincloudapis.eu/Vpc"
-  ];
-
-  // The full name of the floating IP the tunnels use as the gateway's
-  // public address, of the same project and zone. While the gateway holds
-  // it, the floating IP can be neither associated with a network interface
-  // nor deleted. It stays allocated when the gateway is deleted.
-  string floating_ip = 3 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.field_behavior) = IMMUTABLE,
-    (google.api.resource_reference).type = "network.origincloudapis.eu/FloatingIp"
   ];
 
   // Where the gateway is in serving its tunnels.
@@ -179,8 +173,7 @@ message CreateVpnGatewayRequest {
     (google.api.resource_reference).child_type = "network.origincloudapis.eu/VpnGateway"
   ];
 
-  // The gateway to create: its VPC and floating IP, and optionally its
-  // tags.
+  // The gateway to create: its VPC, and optionally its tags.
   VpnGateway vpn_gateway = 2 [(google.api.field_behavior) = REQUIRED];
 
   // A UUID; a repeat with the same id returns the first request's
