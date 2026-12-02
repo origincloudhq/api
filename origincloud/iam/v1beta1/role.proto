@@ -11,6 +11,13 @@ import "google/api/resource.proto";
 // role binding grants one to a principal in an organization or in one of
 // its projects. The same for every caller: any authenticated caller can
 // read it, and no permission is needed.
+//
+// A role's name says who manages it. A predefined role is named
+// `roles/{role}`, with no organization or project in its name: Origin Cloud
+// manages it, it changes with the platform, and no one can edit it. A role
+// whose name starts with an organization or a project,
+// `organizations/{organization}/roles/{role}` or
+// `projects/{project}/roles/{role}`, is a custom role, the customer's own.
 service RoleService {
   option (google.api.default_host) = "iam.origincloudapis.eu";
 
@@ -20,7 +27,8 @@ service RoleService {
     option (google.api.method_signature) = "name";
   }
 
-  // Lists every predefined role, in catalog order.
+  // Lists every predefined role, in catalog order. Each is named
+  // `roles/{role}`: Origin Cloud manages it, and no one can edit it.
   rpc ListRoles(ListRolesRequest) returns (ListRolesResponse) {
     option (google.api.http) = {get: "/v1beta1/roles"};
   }
@@ -36,13 +44,16 @@ message Role {
   };
 
   // The role's resource name, such as `roles/owner`, `roles/viewer` or
-  // `roles/billing.administrator`. A role binding names its role by it.
+  // `roles/billing.administrator`. A role binding names its role by it. A
+  // name `roles/{role}`, with no organization or project in it, is a
+  // predefined role that Origin Cloud manages and no one can edit.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
 
   // The name the console shows, such as `Owner`.
   string display_name = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-  // What holding the role allows, in a sentence.
+  // What holding the role allows, what it notably doesn't, and, for a role
+  // meant for one kind of program or service agent, who it is for.
   string description = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // The full names of the permissions the role grants,
