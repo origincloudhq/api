@@ -18,6 +18,7 @@ import "google/api/resource.proto";
 import "google/longrunning/operations.proto";
 import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
+import "origincloud/compute/v1beta1/health_check.proto";
 import "origincloud/compute/v1beta1/launch_template.proto";
 import "origincloud/longrunning/v1beta1/operations.proto";
 
@@ -444,6 +445,26 @@ message InstanceHealth {
   // Every check, always all of them: one with nothing to report is
   // `NOT_APPLICABLE` or `INSUFFICIENT_DATA`, never left out.
   repeated Check checks = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The `HealthCheck` resources defined on the instance, oldest first, each
+  // with its state: whether the services they probe answer. They sit beside
+  // the platform's `checks` and never change `availability`.
+  repeated HealthCheckState health_checks = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // A health check defined on the instance, and its state.
+  message HealthCheckState {
+    // The health check, by its full name.
+    string health_check = 1 [
+      (google.api.field_behavior) = OUTPUT_ONLY,
+      (google.api.resource_reference).type = "compute.origincloudapis.eu/HealthCheck"
+    ];
+
+    // Whether the service it probes answers.
+    HealthCheck.State state = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+    // When it came to `state`; empty while it is `NO_DATA`.
+    google.protobuf.Timestamp state_change_time = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  }
 
   // One of the platform's own checks of the instance. A check you define
   // on an instance is a `HealthCheck` resource.

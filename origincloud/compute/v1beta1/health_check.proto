@@ -63,6 +63,8 @@ service HealthCheckService {
 // A probe of a service on one of an instance's IPv4 addresses. Probes run
 // every `interval`; a check is healthy after `healthy_threshold` probes in a
 // row succeed and unhealthy after `unhealthy_threshold` probes in a row fail.
+// Its `state` says whether the service answers; it never changes the
+// instance's `health.availability`.
 message HealthCheck {
   option (google.api.resource) = {
     type: "compute.origincloudapis.eu/HealthCheck"
@@ -80,6 +82,21 @@ message HealthCheck {
     // A probe succeeds when an HTTP GET of `path` on the port answers with
     // a status in `expected_status`.
     HTTP = 2;
+  }
+
+  // Whether the service answers, as the machine the instance runs on last
+  // reported it.
+  enum State {
+    // Not set.
+    STATE_UNSPECIFIED = 0;
+    // The service passes its probes.
+    HEALTHY = 1;
+    // The service fails its probes.
+    UNHEALTHY = 2;
+    // No current result: the check hasn't decided since it was created,
+    // changed or the instance started, the instance isn't running, or no
+    // result has arrived recently enough to stand.
+    NO_DATA = 3;
   }
 
   // The health check's resource name.
@@ -138,6 +155,12 @@ message HealthCheck {
     (google.api.field_behavior) = OUTPUT_ONLY,
     (google.api.resource_reference).type = "*"
   ];
+
+  // Whether the service answers.
+  State state = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // When the check came to `state`; empty while it is `NO_DATA`.
+  google.protobuf.Timestamp state_change_time = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // The request for GetHealthCheck.
