@@ -77,7 +77,12 @@ service RoleService {
   // `included_permissions`, as `update_mask` names them. With an `etag`,
   // refused with `CONFLICT` unless it is the role's current one. A deleted
   // role is refused with `CONFLICT`: undelete it first. A predefined role is
-  // refused with `CONFLICT`. Needs `iam.role.update` on the role's parent.
+  // refused with `CONFLICT`. Needs `iam.role.update` on the role's parent,
+  // and every permission it adds held there by the caller (org-wide for an
+  // organization's role, in the project or org-wide for a project's);
+  // otherwise refused with `FORBIDDEN` naming the ones missing.
+  // Removing permissions, or changing only the display name or the
+  // description, needs nothing more.
   rpc UpdateRole(UpdateRoleRequest) returns (Role) {
     option (google.api.http) = {
       patch: "/v1beta1/{role.name=organizations/*/roles/*}"
@@ -112,7 +117,9 @@ service RoleService {
   // Restores a deleted custom role before its `purge_time`: it becomes
   // `ACTIVE` again, as it was. Refused with `CONFLICT` for a role that isn't
   // deleted and for a predefined role. Needs `iam.role.undelete` on the
-  // role's parent, which `iam.role.delete` doesn't include.
+  // role's parent, which `iam.role.delete` doesn't include, and every
+  // permission the role carries held there by the caller, as UpdateRole
+  // needs of the ones it adds; otherwise refused with `FORBIDDEN`.
   rpc UndeleteRole(UndeleteRoleRequest) returns (Role) {
     option (google.api.http) = {
       post: "/v1beta1/{name=organizations/*/roles/*}:undelete"
