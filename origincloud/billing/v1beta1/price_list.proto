@@ -63,7 +63,7 @@ message PriceList {
   // `observability_ingested_sample`, `dns_hosted_zone`, `dns_query`,
   // `secretmanager_secret_version`, `secretmanager_access`, `kms_key_version`,
   // `kms_request`, `network_vpn_data_processed`, `network_vpn_connection`,
-  // `network_load_balancer`.
+  // `network_load_balancer`, `health_check`.
   repeated PriceFamily families = 4 [
     json_name = "families",
     (google.api.field_behavior) = OUTPUT_ONLY
@@ -101,7 +101,8 @@ message Price {
   ];
 
   // The parts of the product key, split out: `instance_type` for an instance,
-  // `storage_class` for a volume. Empty for a product that has none.
+  // `storage_class` for a volume, `interval_class` for a health check. Empty
+  // for a product that has none.
   map<string, string> dimensions = 2 [
     json_name = "dimensions",
     (google.api.field_behavior) = OUTPUT_ONLY
