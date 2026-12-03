@@ -194,8 +194,12 @@ message LoadBalancer {
   ];
 
   // The load balancer's part in each zone it is enabled in: at least one,
-  // at most one per zone, all in subnets of one VPC.
-  repeated ZonalPart zonal_parts = 4 [(google.api.field_behavior) = REQUIRED];
+  // at most one per zone, all in subnets of one VPC. Fixed at creation: no
+  // part is added, removed or changed later.
+  repeated ZonalPart zonal_parts = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = IMMUTABLE
+  ];
 
   // The name the load balancer is reached by, which answers with the
   // address of each zonal part that has a healthy target. Empty until the
@@ -232,7 +236,6 @@ message ZonalPart {
   // the subnet's.
   string subnet = 1 [
     (google.api.field_behavior) = REQUIRED,
-    (google.api.field_behavior) = IMMUTABLE,
     (google.api.resource_reference).type = "network.origincloudapis.eu/Subnet"
   ];
 
@@ -243,7 +246,6 @@ message ZonalPart {
   // load balancer keeps the Floating IP.
   string floating_ip = 2 [
     (google.api.field_behavior) = OPTIONAL,
-    (google.api.field_behavior) = IMMUTABLE,
     (google.api.resource_reference).type = "network.origincloudapis.eu/FloatingIp"
   ];
 
