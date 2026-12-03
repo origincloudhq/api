@@ -443,62 +443,63 @@ message InstanceHealth {
 
   // Every check, always all of them: one with nothing to report is
   // `NOT_APPLICABLE` or `INSUFFICIENT_DATA`, never left out.
-  repeated HealthCheck checks = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-}
+  repeated Check checks = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-// One health check of an instance.
-message HealthCheck {
-  // What a check observes.
-  enum Kind {
-    // Not set.
-    KIND_UNSPECIFIED = 0;
-    // The machine the instance runs on answers.
-    HOST_REACHABLE = 1;
-    // The machine reports the virtual machine in the state it should be in.
-    DOMAIN_STATE = 2;
-    // The instance answers on its network interface.
-    NETWORK_REACHABLE = 3;
-    // The agent in the guest answers.
-    GUEST_AGENT = 4;
-    // The virtual machine exists on its machine.
-    GUEST_PRESENT = 5;
+  // One of the platform's own checks of the instance. A check you define
+  // on an instance is a `HealthCheck` resource.
+  message Check {
+    // What a check observes.
+    enum Kind {
+      // Not set.
+      KIND_UNSPECIFIED = 0;
+      // The machine the instance runs on answers.
+      HOST_REACHABLE = 1;
+      // The machine reports the virtual machine in the state it should be in.
+      DOMAIN_STATE = 2;
+      // The instance answers on its network interface.
+      NETWORK_REACHABLE = 3;
+      // The agent in the guest answers.
+      GUEST_AGENT = 4;
+      // The virtual machine exists on its machine.
+      GUEST_PRESENT = 5;
+    }
+
+    // Whose a check's subject is.
+    enum Category {
+      // Not set.
+      CATEGORY_UNSPECIFIED = 0;
+      // The platform underneath the instance.
+      SYSTEM = 1;
+      // The instance's own operating system and network configuration.
+      INSTANCE = 2;
+    }
+
+    // A check's outcome.
+    enum Outcome {
+      // Not set.
+      OUTCOME_UNSPECIFIED = 0;
+      // Passed.
+      OK = 1;
+      // Failed.
+      IMPAIRED = 2;
+      // No recent observation.
+      INSUFFICIENT_DATA = 3;
+      // The check doesn't apply now.
+      NOT_APPLICABLE = 4;
+    }
+
+    // What the check observes.
+    Kind kind = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+    // Whose the subject is, derived from `kind`.
+    Category category = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+    // Its outcome.
+    Outcome outcome = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+    // When the check came to `outcome`; empty while nothing has observed it.
+    google.protobuf.Timestamp change_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   }
-
-  // Whose a check's subject is.
-  enum Category {
-    // Not set.
-    CATEGORY_UNSPECIFIED = 0;
-    // The platform underneath the instance.
-    SYSTEM = 1;
-    // The instance's own operating system and network configuration.
-    INSTANCE = 2;
-  }
-
-  // A check's outcome.
-  enum Outcome {
-    // Not set.
-    OUTCOME_UNSPECIFIED = 0;
-    // Passed.
-    OK = 1;
-    // Failed.
-    IMPAIRED = 2;
-    // No recent observation.
-    INSUFFICIENT_DATA = 3;
-    // The check doesn't apply now.
-    NOT_APPLICABLE = 4;
-  }
-
-  // What the check observes.
-  Kind kind = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
-
-  // Whose the subject is, derived from `kind`.
-  Category category = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-
-  // Its outcome.
-  Outcome outcome = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-
-  // When the check came to `outcome`; empty while nothing has observed it.
-  google.protobuf.Timestamp change_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // The request for GetInstance.

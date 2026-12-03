@@ -1,0 +1,230 @@
+syntax = "proto3";
+
+package origincloud.compute.v1beta1;
+
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/field_info.proto";
+import "google/api/resource.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+// Health checks: probes of a service on one of an instance's own IPv4
+// addresses, run from the machine the instance runs on. A health check
+// belongs to its instance and is deleted with it. An instance holds at most
+// 5 health checks; a quota increase raises that to 10.
+service HealthCheckService {
+  option (google.api.default_host) = "compute.origincloudapis.eu";
+
+  // Returns a health check.
+  rpc GetHealthCheck(GetHealthCheckRequest) returns (HealthCheck) {
+    option (google.api.http) = {get: "/v1beta1/{name=projects/*/zones/*/instances/*/healthChecks/*}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Lists an instance's health checks, oldest first.
+  rpc ListHealthChecks(ListHealthChecksRequest) returns (ListHealthChecksResponse) {
+    option (google.api.http) = {get: "/v1beta1/{parent=projects/*/zones/*/instances/*}/healthChecks"};
+    option (google.api.method_signature) = "parent";
+  }
+
+  // Creates a health check on an instance. Refused with `BAD_REQUEST`
+  // naming `ipv4_address` when it isn't an address of the instance, and
+  // naming `quota` when the instance holds its quota of health checks
+  // already.
+  rpc CreateHealthCheck(CreateHealthCheckRequest) returns (HealthCheck) {
+    option (google.api.http) = {
+      post: "/v1beta1/{parent=projects/*/zones/*/instances/*}/healthChecks"
+      body: "health_check"
+    };
+    option (google.api.method_signature) = "parent,health_check";
+  }
+
+  // Changes a health check's fields that `update_mask` names; a field it
+  // names and the request leaves unset goes back to its default.
+  rpc UpdateHealthCheck(UpdateHealthCheckRequest) returns (HealthCheck) {
+    option (google.api.http) = {
+      patch: "/v1beta1/{health_check.name=projects/*/zones/*/instances/*/healthChecks/*}"
+      body: "health_check"
+    };
+    option (google.api.method_signature) = "health_check,update_mask";
+  }
+
+  // Deletes a health check.
+  rpc DeleteHealthCheck(DeleteHealthCheckRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/v1beta1/{name=projects/*/zones/*/instances/*/healthChecks/*}"};
+    option (google.api.method_signature) = "name";
+  }
+}
+
+// A probe of a service on one of an instance's IPv4 addresses. Probes run
+// every `interval`; a check is healthy after `healthy_threshold` probes in a
+// row succeed and unhealthy after `unhealthy_threshold` probes in a row fail.
+message HealthCheck {
+  option (google.api.resource) = {
+    type: "compute.origincloudapis.eu/HealthCheck"
+    pattern: "projects/{project}/zones/{zone}/instances/{instance}/healthChecks/{health_check}"
+    plural: "healthChecks"
+    singular: "healthCheck"
+  };
+
+  // How the service is probed.
+  enum Protocol {
+    // Not set: `TCP`.
+    PROTOCOL_UNSPECIFIED = 0;
+    // A probe succeeds when a TCP connection to the port is established.
+    TCP = 1;
+    // A probe succeeds when an HTTP GET of `path` on the port answers with
+    // a status in `expected_status`.
+    HTTP = 2;
+  }
+
+  // The health check's resource name.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+
+  // How the service is probed. `TCP` when not set.
+  Protocol protocol = 2 [(google.api.field_behavior) = OPTIONAL];
+
+  // The address probed: an IPv4 address of one of the instance's network
+  // interfaces, in dotted-quad form.
+  string ipv4_address = 3 [
+    (google.api.field_info).format = IPV4,
+    (google.api.field_behavior) = REQUIRED
+  ];
+
+  // The port probed, 1 to 65535.
+  int32 port = 4 [(google.api.field_behavior) = REQUIRED];
+
+  // The path an HTTP probe requests, starting with `/`, at most 1024
+  // characters of printable ASCII without spaces. `/` when not set; refused
+  // on a TCP check.
+  string path = 5 [(google.api.field_behavior) = OPTIONAL];
+
+  // The HTTP statuses that count as healthy: one status (`200`) or a range
+  // (`200-299`), each from 200 to 599. `200-399` when not set; refused on a
+  // TCP check.
+  string expected_status = 6 [(google.api.field_behavior) = OPTIONAL];
+
+  // How often the service is probed: 10 or 30 seconds, each priced as its
+  // own product. 30 seconds when not set.
+  google.protobuf.Duration interval = 7 [(google.api.field_behavior) = OPTIONAL];
+
+  // How long a probe waits for its answer, in whole seconds from 2 seconds
+  // to below `interval`. 5 seconds when not set.
+  google.protobuf.Duration timeout = 8 [(google.api.field_behavior) = OPTIONAL];
+
+  // Probes in a row that have to succeed before the check is healthy, 2 to
+  // 10. 3 when 0 or not set.
+  int32 healthy_threshold = 9 [(google.api.field_behavior) = OPTIONAL];
+
+  // Probes in a row that have to fail before the check is unhealthy, 2 to
+  // 10. 3 when 0 or not set.
+  int32 unhealthy_threshold = 10 [(google.api.field_behavior) = OPTIONAL];
+
+  // When the health check was created.
+  google.protobuf.Timestamp create_time = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // When the health check was last changed; its creation time until then.
+  google.protobuf.Timestamp update_time = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The principal that created the health check, by its full name on iam:
+  // `//iam.origincloudapis.eu/users/{user}`,
+  // `//iam.origincloudapis.eu/organizations/{organization}/serviceAccounts/{service_account}`,
+  // or a platform service agent's or service's name when the platform did.
+  string creator = 13 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "*"
+  ];
+}
+
+// The request for GetHealthCheck.
+message GetHealthCheckRequest {
+  // The health check to return.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "compute.origincloudapis.eu/HealthCheck"
+  ];
+}
+
+// The request for ListHealthChecks.
+message ListHealthChecksRequest {
+  // The instance whose health checks to list,
+  // `projects/{project}/zones/{zone}/instances/{instance}`.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "compute.origincloudapis.eu/HealthCheck"
+  ];
+
+  // The most health checks to return; the server clamps it, and 0 means
+  // its default.
+  int32 page_size = 2 [(google.api.field_behavior) = OPTIONAL];
+
+  // A previous response's `next_page_token`, for the page after it.
+  string page_token = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The response for ListHealthChecks.
+message ListHealthChecksResponse {
+  // The health checks on this page.
+  repeated HealthCheck health_checks = 1;
+
+  // The token for the next page; empty on the last one.
+  string next_page_token = 2;
+}
+
+// The request for CreateHealthCheck.
+message CreateHealthCheckRequest {
+  // The instance to create the health check on,
+  // `projects/{project}/zones/{zone}/instances/{instance}`.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "compute.origincloudapis.eu/HealthCheck"
+  ];
+
+  // The health check to create.
+  HealthCheck health_check = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // A UUID; a repeat with the same id creates no second health check and
+  // returns the first request's.
+  string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// The request for UpdateHealthCheck.
+message UpdateHealthCheckRequest {
+  // The health check, by its name, with the fields to set.
+  HealthCheck health_check = 1 [(google.api.field_behavior) = REQUIRED];
+
+  // The fields to change: any of `protocol`, `ipv4_address`, `port`,
+  // `path`, `expected_status`, `interval`, `timeout`, `healthy_threshold`
+  // and `unhealthy_threshold`. `*` is all of them. A change of `protocol`
+  // alone resets `path` and `expected_status` to their defaults.
+  google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // A UUID; a repeat with the same id changes nothing again and returns the
+  // first request's result.
+  string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// The request for DeleteHealthCheck.
+message DeleteHealthCheckRequest {
+  // The health check to delete.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "compute.origincloudapis.eu/HealthCheck"
+  ];
+
+  // A UUID; a repeat with the same id deletes nothing again.
+  string request_id = 2 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
