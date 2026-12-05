@@ -311,6 +311,13 @@ message DeleteRoleRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "iam.origincloudapis.eu/Role"
   ];
+
+  // A UUID. A repeat of the request with the same `request_id` within a
+  // day returns the role as it is now, without deleting it again.
+  string request_id = 2 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
 }
 
 // The request for UndeleteRole.
