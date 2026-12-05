@@ -237,4 +237,9 @@ message DeleteImageRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "compute.origincloudapis.eu/Image"
   ];
+  // A UUID; a repeat with the same id deletes nothing again.
+  string request_id = 2 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
 }

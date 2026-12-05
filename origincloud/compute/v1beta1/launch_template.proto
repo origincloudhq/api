@@ -234,6 +234,11 @@ message DeleteLaunchTemplateRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "compute.origincloudapis.eu/LaunchTemplate"
   ];
+  // A UUID; a repeat with the same id deletes nothing again.
+  string request_id = 2 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
 }
 
 // The request for CreateLaunchTemplateVersion.
@@ -295,6 +300,11 @@ message DeleteLaunchTemplateVersionRequest {
   string name = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "compute.origincloudapis.eu/LaunchTemplate"
+  ];
+  // A UUID; a repeat with the same id deletes nothing again.
+  string request_id = 2 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
   ];
 }
 
