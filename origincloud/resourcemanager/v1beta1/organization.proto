@@ -177,6 +177,13 @@ message DeleteOrganizationRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "resourcemanager.origincloudapis.eu/Organization"
   ];
+
+  // A UUID; a repeat with the same id succeeds as the first request did and
+  // deletes nothing again.
+  string request_id = 2 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
 }
 
 // The request for GetOrganizationQuota.
