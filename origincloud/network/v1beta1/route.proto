@@ -26,15 +26,18 @@ service RouteService {
     option (google.api.method_signature) = "name";
   }
 
-  // Lists a route table's routes, oldest first. Its local routes aren't
-  // listed: they are the table's `local_routes`.
+  // Lists a route table's routes, oldest first, then the routes of the
+  // gateway endpoints attached to it. Its local routes aren't listed: they
+  // are the table's `local_routes`.
   rpc ListRoutes(ListRoutesRequest) returns (ListRoutesResponse) {
     option (google.api.http) = {get: "/v1beta1/{parent=projects/*/regions/*/routeTables/*}/routes"};
     option (google.api.method_signature) = "parent";
   }
 
   // Adds a route to a route table. Refused with `FAILED_PRECONDITION` when
-  // the table has a route to the same destination. The operation is done
+  // the table has a route to the same destination, and with
+  // `INVALID_ARGUMENT` for a route to a gateway endpoint or to exactly a
+  // gateway endpoint service's address `/32`. The operation is done
   // once the change is recorded; the network applies it within seconds.
   rpc CreateRoute(CreateRouteRequest) returns (google.longrunning.Operation) {
     option (google.api.http) = {
@@ -48,8 +51,11 @@ service RouteService {
     };
   }
 
-  // Removes a route from its route table. The operation is done once the
-  // change is recorded; the network applies it within seconds.
+  // Removes a route from its route table. A gateway endpoint's route is
+  // refused with `FAILED_PRECONDITION` naming the endpoint: it goes when
+  // the table is detached from the endpoint, or the endpoint is deleted.
+  // The operation is done once the change is recorded; the network applies
+  // it within seconds.
   rpc DeleteRoute(DeleteRouteRequest) returns (google.longrunning.Operation) {
     option (google.api.http) = {delete: "/v1beta1/{name=projects/*/regions/*/routeTables/*/routes/*}"};
     option (google.api.method_signature) = "name";
@@ -62,7 +68,8 @@ service RouteService {
 
 // A route: traffic to `destination` leaves through one gateway. Set exactly
 // one of `internet_gateway`, `nat_gateway` and `vpn_gateway`: they are the
-// oneof `target`.
+// oneof `target`. Its fourth member, `vpc_endpoint`, is output only: the
+// route a gateway endpoint adds to each route table it is attached to.
 message Route {
   option (google.api.resource) = {
     type: "network.origincloudapis.eu/Route"
@@ -79,7 +86,10 @@ message Route {
   // all-zero address and prefix length 0, or the IPv6 one, `::/0`; to a NAT
   // gateway, the IPv4 default route only; to a VPN gateway, any IPv4 block
   // but the default that doesn't overlap the VPC's own IPv4 range. Any other
-  // is refused with `INVALID_ARGUMENT`.
+  // is refused with `INVALID_ARGUMENT`, and so is exactly the `/32` of a
+  // gateway endpoint service's address, which only the endpoint's own route
+  // takes. A wider block holding that address is taken, and loses to the
+  // endpoint's route as the shorter prefix.
   string destination = 2 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.field_behavior) = IMMUTABLE
@@ -118,6 +128,18 @@ message Route {
       (google.api.field_behavior) = REQUIRED,
       (google.api.field_behavior) = IMMUTABLE,
       (google.api.resource_reference).type = "network.origincloudapis.eu/VpnGateway"
+    ];
+
+    // The full name of the gateway endpoint whose route this is, to its
+    // service's address `/32`. A gateway endpoint adds that route to each
+    // route table it is attached to; it comes and goes with the attachment,
+    // or with the endpoint. A route with this target can't be created:
+    // `CreateRoute` refuses it with `INVALID_ARGUMENT`. `REQUIRED` only as a
+    // member of the oneof.
+    string vpc_endpoint = 6 [
+      (google.api.field_behavior) = REQUIRED,
+      (google.api.field_behavior) = OUTPUT_ONLY,
+      (google.api.resource_reference).type = "network.origincloudapis.eu/VpcEndpoint"
     ];
   }
 }
