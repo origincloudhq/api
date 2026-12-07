@@ -1,0 +1,276 @@
+syntax = "proto3";
+
+package origincloud.iam.v1beta1;
+
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/field_info.proto";
+import "google/api/resource.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+// HMAC keys: the static credential of an `EXTERNAL` service account for S3
+// clients that can do nothing but sign requests with AWS Signature Version
+// 4 (SigV4). A key is an access key id, which the client sends with each
+// request, and a secret, which the client signs with and never sends.
+//
+// An HMAC key is the weakest credential the platform issues: a long-lived
+// secret that works until it is deleted. Use one only for software that can
+// do nothing else. Prefer an Origin access token, a federated credential or
+// temporary credentials where your client supports them.
+//
+// A key signs S3 requests at the S3 endpoint of Object Storage only; no
+// other endpoint accepts it, and the STS exchanges none. A request signed
+// with it acts with all of its service account's permissions. A bucket
+// accepts it only while the bucket's `hmac_key_access` is `ALLOWED`; a new
+// bucket's is `DENIED`. A key belongs to no project and no region.
+//
+// The secret is returned once, by CreateHmacKey and by RotateHmacKey, and in
+// no other response: store it when you receive it. A key's secret never
+// changes: rotating a key issues a new key, with a new access key id and a
+// new secret, and deletes the old key at once. To change keys without a
+// moment in which none works, create a second key, move your clients to it,
+// and delete the first.
+//
+// Only an `EXTERNAL` service account has HMAC keys: a `WORKLOAD` service
+// account is refused with `INVALID_ARGUMENT`. A service account has at most
+// 10 keys that aren't deleted; an 11th is refused with `CONFLICT`. Deleting
+// or revoking a service account deletes its HMAC keys.
+//
+// Keys are managed with `iam.hmac_key.get`, `iam.hmac_key.list`,
+// `iam.hmac_key.create`, `iam.hmac_key.rotate` and `iam.hmac_key.delete` on
+// the service account's organization. Creating or rotating one hands out
+// the account's identity, so it needs `iam.service_account.act_as` on the
+// organization as well.
+service HmacKeyService {
+  option (google.api.default_host) = "iam.origincloudapis.eu";
+
+  // Returns an HMAC key, deleted or not; never its secret. Needs
+  // `iam.hmac_key.get` on the organization.
+  rpc GetHmacKey(GetHmacKeyRequest) returns (HmacKey) {
+    option (google.api.http) = {get: "/v1beta1/{name=organizations/*/serviceAccounts/*/hmacKeys/*}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Lists a service account's HMAC keys, oldest first; never a secret.
+  // Deleted ones are listed only when `show_deleted` is set. Needs
+  // `iam.hmac_key.list` on the organization.
+  rpc ListHmacKeys(ListHmacKeysRequest) returns (ListHmacKeysResponse) {
+    option (google.api.http) = {get: "/v1beta1/{parent=organizations/*/serviceAccounts/*}/hmacKeys"};
+    option (google.api.method_signature) = "parent";
+  }
+
+  // Creates an HMAC key for an active `EXTERNAL` service account and
+  // returns its secret in `secret`, in this response only: store it now.
+  // Whoever holds the secret signs S3 requests as the service account, so
+  // creating a key needs `iam.hmac_key.create` and
+  // `iam.service_account.act_as` on the organization. A service account has
+  // at most 10 keys that aren't deleted; an 11th is refused with
+  // `CONFLICT`. A `WORKLOAD` service account never has a key: it is refused
+  // with `INVALID_ARGUMENT`.
+  rpc CreateHmacKey(CreateHmacKeyRequest) returns (HmacKey) {
+    option (google.api.http) = {
+      post: "/v1beta1/{parent=organizations/*/serviceAccounts/*}/hmacKeys"
+      body: "hmac_key"
+    };
+    option (google.api.method_signature) = "parent,hmac_key";
+  }
+
+  // Replaces an active HMAC key with a new one: issues a key for the same
+  // service account, with a new name, a new access key id and a new secret,
+  // and deletes the old key at once, as DeleteHmacKey does. Returns the new
+  // key, whose `rotated_from` names the old one, with its secret in
+  // `secret`, in this response only: store it now. Since the old key is
+  // deleted in the same step, rotating never exceeds the limit of 10 keys.
+  // Rotating a deleted key is refused with `CONFLICT`. Needs
+  // `iam.hmac_key.rotate` and `iam.service_account.act_as` on the
+  // organization.
+  rpc RotateHmacKey(RotateHmacKeyRequest) returns (HmacKey) {
+    option (google.api.http) = {
+      post: "/v1beta1/{name=organizations/*/serviceAccounts/*/hmacKeys/*}:rotate"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name";
+  }
+
+  // Deletes an HMAC key, which revokes it: S3 requests signed with it are
+  // refused from then on. A request the S3 endpoint is already serving
+  // finishes. The key stays readable as `DELETED`, and its access key id is
+  // never given to another key. Deleting a deleted key succeeds. Needs
+  // `iam.hmac_key.delete` on the organization.
+  rpc DeleteHmacKey(DeleteHmacKeyRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/v1beta1/{name=organizations/*/serviceAccounts/*/hmacKeys/*}"};
+    option (google.api.method_signature) = "name";
+  }
+}
+
+// An HMAC key: an access key id and a secret that S3 clients sign requests
+// with (SigV4), acting as the `EXTERNAL` service account the key belongs
+// to.
+message HmacKey {
+  option (google.api.resource) = {
+    type: "iam.origincloudapis.eu/HmacKey"
+    pattern: "organizations/{organization}/serviceAccounts/{service_account}/hmacKeys/{hmac_key}"
+    plural: "hmacKeys"
+    singular: "hmacKey"
+  };
+
+  // Where the key is in its lifecycle.
+  enum State {
+    // Not set.
+    STATE_UNSPECIFIED = 0;
+    // S3 requests signed with it are accepted.
+    ACTIVE = 1;
+    // Deleted, and so revoked: S3 requests signed with it are refused.
+    DELETED = 2;
+  }
+
+  // The key's resource name,
+  // `organizations/{organization}/serviceAccounts/{service_account}/hmacKeys/{hmac_key}`.
+  // The platform assigns its last segment.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+
+  // The access key id an S3 client sends with each request: 20 uppercase
+  // letters and digits, starting with `OC`. It is unique among all keys,
+  // deleted ones included, and never given to another key.
+  string access_key_id = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Where the key is in its lifecycle.
+  State state = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The full name of who created the key: `//iam.origincloudapis.eu/users/{user}`,
+  // `//iam.origincloudapis.eu/organizations/{organization}/serviceAccounts/{service_account}`,
+  // `//iam.origincloudapis.eu/serviceAgents/{service_agent}` for a platform
+  // service agent, or `//iam.origincloudapis.eu/services/{service}` for a
+  // change the platform made itself.
+  string creator = 4 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "*"
+  ];
+
+  // When the key was created.
+  google.protobuf.Timestamp create_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // When the key was deleted, and so revoked, whether by DeleteHmacKey, by
+  // RotateHmacKey or with its service account; unset while it is active.
+  google.protobuf.Timestamp delete_time = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The full name of the key this one replaced, when RotateHmacKey issued
+  // it:
+  // `//iam.origincloudapis.eu/organizations/{organization}/serviceAccounts/{service_account}/hmacKeys/{hmac_key}`.
+  // Empty for a key CreateHmacKey issued.
+  //
+  // (-- api-linter: core::0140::prepositions=disabled
+  //     aip.dev/not-precedent: the platform's name for the replaced key,
+  //     as its decisions and the S3 gateway's lookup call it. --)
+  string rotated_from = 7 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "iam.origincloudapis.eu/HmacKey"
+  ];
+
+  // The secret, 40 letters and digits, that an S3 client signs requests
+  // with. Set only in the responses of CreateHmacKey and RotateHmacKey, and
+  // empty in every other response: store it when you receive it. The
+  // platform keeps it only encrypted, and never shows it again.
+  string secret = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// The request for GetHmacKey.
+message GetHmacKeyRequest {
+  // The key to return.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "iam.origincloudapis.eu/HmacKey"
+  ];
+}
+
+// The request for ListHmacKeys.
+message ListHmacKeysRequest {
+  // The service account whose keys to list,
+  // `organizations/{organization}/serviceAccounts/{service_account}`.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "iam.origincloudapis.eu/HmacKey"
+  ];
+
+  // The most keys to return; the server clamps it, and 0 means its
+  // default.
+  int32 page_size = 2 [(google.api.field_behavior) = OPTIONAL];
+
+  // A previous response's `next_page_token`, for the page after it.
+  string page_token = 3 [(google.api.field_behavior) = OPTIONAL];
+
+  // Whether deleted keys are listed too.
+  bool show_deleted = 4 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The response for ListHmacKeys.
+message ListHmacKeysResponse {
+  // The keys on this page.
+  repeated HmacKey hmac_keys = 1;
+
+  // The token for the next page; empty on the last one.
+  string next_page_token = 2;
+}
+
+// The request for CreateHmacKey.
+message CreateHmacKeyRequest {
+  // The `EXTERNAL` service account to create the key for,
+  // `organizations/{organization}/serviceAccounts/{service_account}`.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "iam.origincloudapis.eu/HmacKey"
+  ];
+
+  // The key to create. Every field of it is the platform's: send it empty,
+  // `{}`.
+  HmacKey hmac_key = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // A UUID. A repeat of the request with the same `request_id` within a
+  // day creates nothing and is refused with `CONFLICT`: the secret went to
+  // the first request only. The error's `ErrorInfo` metadata names the key
+  // under `hmacKey`; rotate it to get a secret you have, or delete it. The
+  // same `request_id` with a different request is refused with `CONFLICT`
+  // without that metadata.
+  string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// The request for RotateHmacKey.
+message RotateHmacKeyRequest {
+  // The key to replace.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "iam.origincloudapis.eu/HmacKey"
+  ];
+
+  // A UUID. A repeat of the request with the same `request_id` within a
+  // day rotates nothing and is refused with `CONFLICT`: the new secret went
+  // to the first request only. The error's `ErrorInfo` metadata names the
+  // new key under `hmacKey`; rotate that one, with another `request_id`, to
+  // get a secret you have. The same `request_id` with a different request
+  // is refused with `CONFLICT` without that metadata.
+  string request_id = 2 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// The request for DeleteHmacKey.
+message DeleteHmacKeyRequest {
+  // The key to delete.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "iam.origincloudapis.eu/HmacKey"
+  ];
+
+  // A UUID. A repeat of the request with the same `request_id` within a
+  // day succeeds as the first did, without deleting again.
+  string request_id = 2 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
