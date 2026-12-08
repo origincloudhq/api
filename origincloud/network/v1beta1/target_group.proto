@@ -13,10 +13,11 @@ import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 import "origincloud/longrunning/v1beta1/operations.proto";
 
-// Target groups: the network interfaces a network load balancer sends a
-// listener's connections to, the port they serve on and how their health is
-// checked. A target group belongs to one VPC; its targets are network
-// interfaces of that VPC in any zone of its region.
+// Target groups: the instances a network load balancer sends a listener's
+// connections to, chosen by their tags, the port they serve on and how their
+// health is checked. A target group belongs to one VPC; its targets are the
+// network interfaces in that VPC of the project's instances whose tags match
+// the group's target selector.
 service TargetGroupService {
   option (google.api.default_host) = "network.origincloudapis.eu";
 
@@ -34,7 +35,7 @@ service TargetGroupService {
 
   // Creates a target group in a VPC of the same project and region.
   // Refused with `INVALID_ARGUMENT` naming the field for a value out of its
-  // range, and once the project's or organization's `max_target_groups`
+  // range or a missing target selector, and once the project's or organization's `max_target_groups`
   // quota is used up, 20 by default. The operation is done once the change
   // is recorded.
   rpc CreateTargetGroup(CreateTargetGroupRequest) returns (google.longrunning.Operation) {
@@ -49,11 +50,12 @@ service TargetGroupService {
     };
   }
 
-  // Changes a target group's port, health check, deregistration delay and
-  // tags. Its VPC and protocol never change. Targets without a port of their
-  // own move to the new port; a change that would give two targets the same
-  // network interface and port is refused with `FAILED_PRECONDITION`. The
-  // operation is done once the change is recorded.
+  // Changes a target group's target selector, port, health check,
+  // deregistration delay and tags. Its VPC and protocol never change. Every
+  // target moves to a new port. A new target selector takes effect within
+  // seconds: instances it no longer matches are drained and leave the group,
+  // instances it newly matches join it. The operation is done once the
+  // change is recorded.
   rpc UpdateTargetGroup(UpdateTargetGroupRequest) returns (google.longrunning.Operation) {
     option (google.api.http) = {
       patch: "/v1beta1/{target_group.name=projects/*/regions/*/targetGroups/*}"
@@ -66,7 +68,7 @@ service TargetGroupService {
     };
   }
 
-  // Deletes a target group and deregisters its targets. Refused with
+  // Deletes a target group and its targets. Refused with
   // `FAILED_PRECONDITION` while a network load balancer's listener forwards to
   // it. The operation is done once the change is recorded.
   rpc DeleteTargetGroup(DeleteTargetGroupRequest) returns (google.longrunning.Operation) {
@@ -79,8 +81,11 @@ service TargetGroupService {
   }
 }
 
-// Targets: the network interfaces registered with a target group. Creating
-// a target registers the interface; deleting it deregisters the interface.
+// Targets: the members of a target group. The platform keeps them in step
+// with the group's target selector: every instance of the group's project
+// whose tags match the selector is a target, through its network interface
+// in the group's VPC. A target can't be created, changed or deleted: tag an
+// instance to make it a target, and remove the tag to drain it out.
 service TargetService {
   option (google.api.default_host) = "network.origincloudapis.eu";
 
@@ -95,54 +100,10 @@ service TargetService {
     option (google.api.http) = {get: "/v1beta1/{parent=projects/*/regions/*/targetGroups/*}/targets"};
     option (google.api.method_signature) = "parent";
   }
-
-  // Registers a network interface with a target group. The interface has to
-  // be in the target group's VPC, in any zone of its region. Registering an
-  // interface and port the group has already is refused with
-  // `FAILED_PRECONDITION`. A target group holds at most 100 targets by
-  // default, as the `max_targets_per_target_group` quota sets; more are
-  // refused with `INVALID_ARGUMENT`. The operation is done once the change
-  // is recorded.
-  rpc CreateTarget(CreateTargetRequest) returns (google.longrunning.Operation) {
-    option (google.api.http) = {
-      post: "/v1beta1/{parent=projects/*/regions/*/targetGroups/*}/targets"
-      body: "target"
-    };
-    option (google.api.method_signature) = "parent,target";
-    option (google.longrunning.operation_info) = {
-      response_type: "Target"
-      metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
-    };
-  }
-
-  // Changes a target's tags; its interface and port never change. The
-  // operation is done once the change is recorded.
-  rpc UpdateTarget(UpdateTargetRequest) returns (google.longrunning.Operation) {
-    option (google.api.http) = {
-      patch: "/v1beta1/{target.name=projects/*/regions/*/targetGroups/*/targets/*}"
-      body: "target"
-    };
-    option (google.api.method_signature) = "target,update_mask";
-    option (google.longrunning.operation_info) = {
-      response_type: "Target"
-      metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
-    };
-  }
-
-  // Deregisters a target from its target group. The operation is done once
-  // the change is recorded.
-  rpc DeleteTarget(DeleteTargetRequest) returns (google.longrunning.Operation) {
-    option (google.api.http) = {delete: "/v1beta1/{name=projects/*/regions/*/targetGroups/*/targets/*}"};
-    option (google.api.method_signature) = "name";
-    option (google.longrunning.operation_info) = {
-      response_type: "google.protobuf.Empty"
-      metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
-    };
-  }
 }
 
-// The network interfaces a network load balancer's listener forwards
-// connections to, and how their health is checked.
+// The instances a network load balancer's listener forwards connections to,
+// chosen by their tags, and how their health is checked.
 message TargetGroup {
   option (google.api.resource) = {
     type: "network.origincloudapis.eu/TargetGroup"
@@ -178,16 +139,15 @@ message TargetGroup {
     (google.api.field_behavior) = IMMUTABLE
   ];
 
-  // The port the targets receive traffic on, 1 to 65535, unless a target
-  // names a port of its own.
+  // The port the targets receive traffic on, 1 to 65535.
   int32 port = 4 [(google.api.field_behavior) = REQUIRED];
 
   // How the targets' health is checked. Left out, a TCP check on the
   // traffic port with every default below.
   HealthCheck health_check = 5 [(google.api.field_behavior) = OPTIONAL];
 
-  // How long a deregistered target keeps its established connections before
-  // they are closed, from 0 to 3600 seconds in whole seconds. 300 seconds
+  // How long a target that leaves the group keeps its established
+  // connections before they are closed, from 0 to 3600 seconds in whole seconds. 300 seconds
   // when left out.
   google.protobuf.Duration deregistration_delay = 6 [(google.api.field_behavior) = OPTIONAL];
 
@@ -206,6 +166,19 @@ message TargetGroup {
   // Labels of your own, at most 50. The `origin:name` tag is the name the
   // console shows.
   map<string, string> tags = 9 [(google.api.field_behavior) = OPTIONAL];
+
+  // The tags that choose the group's targets, 1 to 10 pairs, each key and
+  // value written as an instance's tags are. An instance of the group's
+  // project is a target when it carries every pair with exactly that value
+  // and has a network interface attached in the group's VPC; with several
+  // there, the one with the lowest device index, its boot interface first.
+  // A stopped instance stays a target, and its health checks take it out of
+  // rotation. An instance that stops matching, because a tag or the selector
+  // changed, its interface was detached or it was deleted, is drained for
+  // the group's `deregistration_delay` and then leaves the group. Anyone who
+  // may change an instance's tags can make it a target of any group of the
+  // project that selects them.
+  map<string, string> target_selector = 10 [(google.api.field_behavior) = REQUIRED];
 }
 
 // How a target group's targets are probed. A target is healthy after
@@ -259,7 +232,9 @@ message HealthCheck {
   int32 unhealthy_threshold = 8 [(google.api.field_behavior) = OPTIONAL];
 }
 
-// A network interface registered with a target group.
+// A member of a target group: an instance whose tags match the group's
+// target selector, through its network interface in the group's VPC. Kept by
+// the platform; it can't be created, changed or deleted.
 message Target {
   option (google.api.resource) = {
     type: "network.origincloudapis.eu/Target"
@@ -268,42 +243,33 @@ message Target {
     singular: "target"
   };
 
-  // The target's resource name.
+  reserved 3, 6, 7;
+  reserved "port", "creator", "tags";
+
+  // The target's resource name. It stays the same for as long as the same
+  // network interface is a member.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
 
-  // The network interface that receives the traffic, by its full name: an
-  // interface of the target group's VPC, in any zone of its region.
+  // The network interface that receives the traffic, by its full name: the
+  // matched instance's interface in the target group's VPC. It receives the
+  // traffic on the target group's port.
   string network_interface = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.field_behavior) = IMMUTABLE,
+    (google.api.field_behavior) = OUTPUT_ONLY,
     (google.api.resource_reference).type = "network.origincloudapis.eu/NetworkInterface"
-  ];
-
-  // The port the interface receives traffic on, 1 to 65535. 0 or not set:
-  // the target group's port.
-  int32 port = 3 [
-    (google.api.field_behavior) = IMMUTABLE,
-    (google.api.field_behavior) = OPTIONAL
   ];
 
   // The target's health as its health checks last found it.
   TargetHealth health = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-  // When the target was registered.
+  // When the instance joined the target group.
   google.protobuf.Timestamp create_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-  // The principal that registered the target, by its full name on iam:
-  // `//iam.origincloudapis.eu/users/{user}`,
-  // `//iam.origincloudapis.eu/organizations/{organization}/serviceAccounts/{service_account}`,
-  // or a platform service agent's or service's name when the platform did.
-  string creator = 6 [
+  // The instance whose tags matched the target selector, by its full name:
+  // `//compute.origincloudapis.eu/projects/{project}/zones/{zone}/instances/{instance}`.
+  string instance = 8 [
     (google.api.field_behavior) = OUTPUT_ONLY,
-    (google.api.resource_reference).type = "*"
+    (google.api.resource_reference).type = "compute.origincloudapis.eu/Instance"
   ];
-
-  // Labels of your own, at most 50. The `origin:name` tag is the name the
-  // console shows.
-  map<string, string> tags = 7 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // A target's health.
@@ -322,7 +288,7 @@ message TargetHealth {
     HEALTHY = 3;
     // The target fails its health checks and receives no new connections.
     UNHEALTHY = 4;
-    // The target is being deregistered: it receives no new connections and
+    // The target is leaving the group: it receives no new connections and
     // keeps its established ones until the deregistration delay ends.
     DRAINING = 5;
     // The target's health is unknown, for example while its host doesn't
@@ -385,8 +351,9 @@ message CreateTargetGroupRequest {
     (google.api.resource_reference).child_type = "network.origincloudapis.eu/TargetGroup"
   ];
 
-  // The target group to create: its VPC, protocol and port, and optionally
-  // its health check, deregistration delay and tags.
+  // The target group to create: its VPC, protocol, port and target
+  // selector, and optionally its health check, deregistration delay and
+  // tags.
   TargetGroup target_group = 2 [(google.api.field_behavior) = REQUIRED];
 
   // A UUID; a repeat with the same id returns the first request's
@@ -402,8 +369,8 @@ message UpdateTargetGroupRequest {
   // The target group, by its name, with the fields to change.
   TargetGroup target_group = 1 [(google.api.field_behavior) = REQUIRED];
 
-  // The fields to change: `port`, `health_check`, `deregistration_delay`,
-  // `tags`, or `*`. `health_check` replaces the whole check: a field of it
+  // The fields to change: `target_selector`, `port`, `health_check`,
+  // `deregistration_delay`, `tags`, or `*`. `health_check` replaces the whole check: a field of it
   // left out takes its default.
   google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = REQUIRED];
 
@@ -417,7 +384,7 @@ message UpdateTargetGroupRequest {
 
 // The request for DeleteTargetGroup.
 // (-- api-linter: core::0135::force-field=disabled
-//     aip.dev/not-precedent: a delete always deregisters the targets with their group, so there is nothing to force. --)
+//     aip.dev/not-precedent: a delete always removes the targets with their group, so there is nothing to force. --)
 message DeleteTargetGroupRequest {
   // The target group to delete.
   string name = 1 [
@@ -466,57 +433,4 @@ message ListTargetsResponse {
 
   // The token for the next page; empty on the last one.
   string next_page_token = 2;
-}
-
-// The request for CreateTarget.
-message CreateTargetRequest {
-  // The target group to register the target with,
-  // `projects/{project}/regions/{region}/targetGroups/{target_group}`.
-  string parent = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).child_type = "network.origincloudapis.eu/Target"
-  ];
-
-  // The target to register: its network interface, and optionally its port
-  // and tags.
-  Target target = 2 [(google.api.field_behavior) = REQUIRED];
-
-  // A UUID; a repeat with the same id returns the first request's
-  // operation instead of registering the target again.
-  string request_id = 3 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
-  ];
-}
-
-// The request for UpdateTarget.
-message UpdateTargetRequest {
-  // The target, by its name, with the fields to change.
-  Target target = 1 [(google.api.field_behavior) = REQUIRED];
-
-  // The fields to change: `tags`, or `*`.
-  google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = REQUIRED];
-
-  // A UUID; a repeat with the same id returns the first request's
-  // operation instead of changing the target again.
-  string request_id = 3 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
-  ];
-}
-
-// The request for DeleteTarget.
-message DeleteTargetRequest {
-  // The target to deregister.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "network.origincloudapis.eu/Target"
-  ];
-
-  // A UUID; a repeat with the same id returns the first request's
-  // operation.
-  string request_id = 2 [
-    (google.api.field_info).format = UUID4,
-    (google.api.field_behavior) = OPTIONAL
-  ];
 }
