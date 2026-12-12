@@ -92,8 +92,11 @@ service InstanceService {
   // `instance_type` needs the
   // instance `STOPPED`, and is refused with `FAILED_PRECONDITION`
   // otherwise; it takes effect at the next start. A larger type is checked
-  // against the same vCPU quota a launch is. The operation is done once the
-  // instance shows the change.
+  // against the same vCPU quota a launch is. With the instance's `etag`,
+  // refused with `CONFLICT` unless the instance still has it, so a change
+  // read from an older version, such as a tag map edited and written back
+  // whole, can't overwrite another writer's. The operation is done once
+  // the instance shows the change.
   rpc UpdateInstance(UpdateInstanceRequest) returns (google.longrunning.Operation) {
     option (google.api.http) = {
       patch: "/v1beta1/{instance.name=projects/*/zones/*/instances/*}"
@@ -372,6 +375,14 @@ message Instance {
   // stops, or it is terminated. `STOP` when left unspecified at launch.
   // Changeable at any time before the instance is terminated.
   ShutdownBehavior shutdown_behavior = 20 [(google.api.field_behavior) = OPTIONAL];
+
+  // The instance's version, which changes whenever its state, state
+  // reason, type, tags, service account or shutdown behavior does. Given
+  // to UpdateInstance, the update is refused with `CONFLICT` unless the
+  // instance is still this version: read it again and retry with the
+  // current one. Left empty, the update applies to whatever version the
+  // instance has.
+  string etag = 21 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // An instance's boot volume.
@@ -620,7 +631,8 @@ message LaunchInstanceRequest {
 
 // The request for UpdateInstance.
 message UpdateInstanceRequest {
-  // The instance, by its name, with the fields to change.
+  // The instance, by its name, with the fields to change, and optionally
+  // the `etag` it must still have.
   Instance instance = 1 [(google.api.field_behavior) = REQUIRED];
 
   // The fields to change: any of `instance_type`, `tags`,
