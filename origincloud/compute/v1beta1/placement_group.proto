@@ -1,0 +1,199 @@
+syntax = "proto3";
+
+package origincloud.compute.v1beta1;
+
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/field_info.proto";
+import "google/api/resource.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+// Placement groups: instances of a project in one zone that the scheduler
+// places by the group's strategy. With `SPREAD_HOSTS`, no two instances of
+// a group run on the same host, so a host failure takes at most one of
+// them.
+service PlacementGroupService {
+  option (google.api.default_host) = "compute.origincloudapis.eu";
+
+  // Returns a placement group.
+  rpc GetPlacementGroup(GetPlacementGroupRequest) returns (PlacementGroup) {
+    option (google.api.http) = {get: "/v1beta1/{name=projects/*/zones/*/placementGroups/*}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Lists a project's placement groups in a zone, oldest first.
+  rpc ListPlacementGroups(ListPlacementGroupsRequest) returns (ListPlacementGroupsResponse) {
+    option (google.api.http) = {get: "/v1beta1/{parent=projects/*/zones/*}/placementGroups"};
+    option (google.api.method_signature) = "parent";
+  }
+
+  // Creates a placement group. Its strategy is fixed once it is created.
+  rpc CreatePlacementGroup(CreatePlacementGroupRequest) returns (PlacementGroup) {
+    option (google.api.http) = {
+      post: "/v1beta1/{parent=projects/*/zones/*}/placementGroups"
+      body: "placement_group"
+    };
+    option (google.api.method_signature) = "parent,placement_group";
+  }
+
+  // Changes a placement group's tags. With the group's `etag`, the change
+  // is refused with `CONFLICT` unless the group still has that etag.
+  rpc UpdatePlacementGroup(UpdatePlacementGroupRequest) returns (PlacementGroup) {
+    option (google.api.http) = {
+      patch: "/v1beta1/{placement_group.name=projects/*/zones/*/placementGroups/*}"
+      body: "placement_group"
+    };
+    option (google.api.method_signature) = "placement_group,update_mask";
+  }
+
+  // Deletes a placement group.
+  rpc DeletePlacementGroup(DeletePlacementGroupRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/v1beta1/{name=projects/*/zones/*/placementGroups/*}"};
+    option (google.api.method_signature) = "name";
+  }
+}
+
+// A group of instances in one zone that the scheduler places by the
+// group's strategy.
+message PlacementGroup {
+  option (google.api.resource) = {
+    type: "compute.origincloudapis.eu/PlacementGroup"
+    pattern: "projects/{project}/zones/{zone}/placementGroups/{placement_group}"
+    plural: "placementGroups"
+    singular: "placementGroup"
+  };
+
+  // How the scheduler places a group's instances.
+  enum Strategy {
+    // Not set. A create that leaves the strategy unset is refused.
+    STRATEGY_UNSPECIFIED = 0;
+    // No two instances of the group on the same host. A launch that can't
+    // be placed on a host holding no instance of the group is refused, never
+    // placed anyway.
+    SPREAD_HOSTS = 1;
+  }
+
+  // The placement group's resource name.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+
+  // How the scheduler places the group's instances. Required on create and
+  // fixed afterwards.
+  Strategy strategy = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = IMMUTABLE
+  ];
+
+  // The principal that created the placement group, by its full name on
+  // iam: `//iam.origincloudapis.eu/users/{user}`,
+  // `//iam.origincloudapis.eu/organizations/{organization}/serviceAccounts/{service_account}`,
+  // or a platform service agent's or service's name when the platform did.
+  string creator = 3 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "*"
+  ];
+
+  // When the placement group was created.
+  google.protobuf.Timestamp create_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Labels of your own, at most 50. The `origin:name` tag is the name the
+  // console shows.
+  map<string, string> tags = 5 [(google.api.field_behavior) = OPTIONAL];
+
+  // The placement group's version, which changes whenever its tags do.
+  // Given to UpdatePlacementGroup, the update is refused with `CONFLICT`
+  // unless the group is still this version: read it again and retry with
+  // the current one. Left empty, the update applies to whatever version
+  // the group has.
+  string etag = 6 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The request for GetPlacementGroup.
+message GetPlacementGroupRequest {
+  // The placement group to return.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "compute.origincloudapis.eu/PlacementGroup"
+  ];
+}
+
+// The request for ListPlacementGroups.
+message ListPlacementGroupsRequest {
+  // The project and zone whose placement groups to list,
+  // `projects/{project}/zones/{zone}`.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "compute.origincloudapis.eu/PlacementGroup"
+  ];
+
+  // The most placement groups to return; the server clamps it, and 0 means
+  // its default.
+  int32 page_size = 2 [(google.api.field_behavior) = OPTIONAL];
+
+  // A previous response's `next_page_token`, for the page after it.
+  string page_token = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The response for ListPlacementGroups.
+message ListPlacementGroupsResponse {
+  // The placement groups on this page.
+  repeated PlacementGroup placement_groups = 1;
+
+  // The token for the next page; empty on the last one.
+  string next_page_token = 2;
+}
+
+// The request for CreatePlacementGroup.
+message CreatePlacementGroupRequest {
+  // The project and zone to create the placement group in,
+  // `projects/{project}/zones/{zone}`.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "compute.origincloudapis.eu/PlacementGroup"
+  ];
+
+  // The placement group to create: its strategy, and optionally its tags.
+  PlacementGroup placement_group = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // A UUID; a repeat with the same id returns the first request's
+  // placement group instead of creating a second one.
+  string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// The request for UpdatePlacementGroup.
+message UpdatePlacementGroupRequest {
+  // The placement group, by its name, with the tags to set, and optionally
+  // the `etag` it must still have.
+  PlacementGroup placement_group = 1 [(google.api.field_behavior) = REQUIRED];
+
+  // The fields to change: `tags`, the only field that changes. `*` is the
+  // same.
+  google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // A UUID; a repeat with the same id returns the first request's result
+  // instead of changing the placement group again.
+  string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// The request for DeletePlacementGroup.
+message DeletePlacementGroupRequest {
+  // The placement group to delete.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "compute.origincloudapis.eu/PlacementGroup"
+  ];
+
+  // A UUID; a repeat with the same id deletes nothing again.
+  string request_id = 2 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
