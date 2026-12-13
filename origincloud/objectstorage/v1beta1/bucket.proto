@@ -20,8 +20,9 @@ import "google/api/resource.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
-// Buckets: creating, reading, listing and deleting them, and switching
-// whether they accept HMAC keys and whether their objects are public.
+// Buckets: creating, reading, listing and deleting them, switching
+// whether they accept HMAC keys and whether their objects are public, and
+// configuring their static website.
 service ObjectStorageService {
   option (google.api.default_host) = "objectstorage.origincloudapis.eu";
 
@@ -116,6 +117,38 @@ service ObjectStorageService {
     };
     option (google.api.method_signature) = "name,public_access";
   }
+
+  // Sets or removes a bucket's static website, and returns the bucket. The
+  // site is served at the bucket's `website_uri`,
+  // `https://{bucket}.website.{region}.origincloud.zone/`. An unset or
+  // empty `website` removes the site; removing it from a bucket that has
+  // none succeeds and changes nothing, as does setting the configuration
+  // the bucket has already.
+  //
+  // A website is served only while the bucket is `PUBLIC_READ`: setting
+  // one on a `PRIVATE` bucket is refused with `FAILED_PRECONDITION`, "make
+  // the bucket public first". Making a website bucket `PRIVATE` later is
+  // allowed: the site stops being served, and its configuration is kept, so
+  // making the bucket public again serves it again. A bucket whose name has
+  // a dot can't have a website, because the website host's certificate
+  // covers one label: `FAILED_PRECONDITION`. A bucket the platform blocked
+  // for abuse (`blocked`) can have its website removed, but not set:
+  // `FAILED_PRECONDITION`. A bucket that doesn't exist, or was deleted, is
+  // refused with `NOT_FOUND`. Needs `objectstorage.bucket.set_website` on
+  // the bucket, a permission of its own.
+  //
+  // S3's `PutBucketWebsite` and `GetBucketWebsite` aren't supported on the
+  // S3 endpoint; this method is the only way to configure a website.
+  //
+  // (-- api-linter: core::0134::synonyms=disabled
+  //     aip.dev/not-precedent: it is a method of its own, with a permission of its own, so that whoever may update a bucket can't publish a site from it; an Update with a field mask would share update's permission. --)
+  rpc SetBucketWebsite(SetBucketWebsiteRequest) returns (Bucket) {
+    option (google.api.http) = {
+      post: "/v1beta1/{name=projects/*/regions/*/buckets/*}:setWebsite"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name,website";
+  }
 }
 
 // A bucket: a name in its region's shared namespace, and the objects stored
@@ -152,6 +185,20 @@ message Bucket {
     // who knows or guesses an object's key can read it. The listing and
     // every write still need a credential and a permission.
     PUBLIC_READ = 2;
+  }
+
+  // A bucket's static website: which object answers a path ending in `/`,
+  // and which answers a key that doesn't exist.
+  message Website {
+    // The object name suffix served for `/` and for every path ending in
+    // `/`: `/docs/` serves the object `docs/{index_document}`. `index.html`
+    // when not given. A single name: not empty, no `/`, at most 1024 bytes.
+    string index_document = 1 [(google.api.field_behavior) = OPTIONAL];
+
+    // The key of the object served, with status 404, for a key that doesn't
+    // exist, such as `404.html`. Unset, a missing key is a plain 404. An
+    // object key with no `.` or `..` segment, at most 1024 bytes.
+    string error_document = 2 [(google.api.field_behavior) = OPTIONAL];
   }
 
   // The bucket's resource name,
@@ -211,6 +258,18 @@ message Bucket {
   // to anonymous requests, never the listing or a write: anything in the
   // bucket is then readable by anyone who knows or guesses its key.
   PublicAccess public_access = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The bucket's static website; unset when it has none. Changed only by
+  // SetBucketWebsite. The site is served only while `public_access` is
+  // `PUBLIC_READ`: a website bucket made `PRIVATE` keeps its configuration,
+  // and its site stops being served until it is made public again.
+  Website website = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The URL of the bucket's static website,
+  // `https://{bucket}.website.{region}.origincloud.zone/`; set exactly when
+  // `website` is. The site is served there only while the bucket is
+  // `PUBLIC_READ`.
+  string website_uri = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // The request for GetBucket.
@@ -352,6 +411,26 @@ message SetBucketPublicAccessRequest {
 
   // A UUID; a repeat with the same id within a day returns the bucket as
   // the first request left it instead of switching it again.
+  string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// The request for SetBucketWebsite.
+message SetBucketWebsiteRequest {
+  // The bucket whose website to set or remove.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "objectstorage.origincloudapis.eu/Bucket"
+  ];
+
+  // The website to serve from the bucket. Unset, or with neither field
+  // set, removes the bucket's website.
+  Bucket.Website website = 2 [(google.api.field_behavior) = OPTIONAL];
+
+  // A UUID; a repeat with the same id within a day returns the bucket as
+  // the first request left it instead of setting the website again.
   string request_id = 3 [
     (google.api.field_info).format = UUID4,
     (google.api.field_behavior) = OPTIONAL
