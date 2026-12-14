@@ -54,9 +54,10 @@ service ClusterService {
     };
   }
 
-  // Changes a cluster's tags. Needs `kubernetes.cluster.update` on the
-  // cluster. Tags change nothing inside the cluster, so the change takes
-  // effect at once.
+  // Changes a cluster's tags, its endpoint allow-list, or both. Needs
+  // `kubernetes.cluster.update` on the cluster. The cluster answers with
+  // the change at once. A `DELETING` cluster changes no more, and a
+  // `FAILED` one keeps its endpoint allow-list.
   rpc UpdateCluster(UpdateClusterRequest) returns (Cluster) {
     option (google.api.http) = {
       patch: "/v1beta1/{cluster.name=projects/*/regions/*/clusters/*}"
@@ -164,6 +165,14 @@ message Cluster {
   // `certificate-authority-data`). Empty until the cluster is first
   // `RUNNING`.
   string certificate_authority = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The IPv4 ranges the cluster's endpoint admits clients from, at most 40,
+  // each in CIDR notation, `a.b.c.d/n`, such as `203.0.113.0/24`; a single
+  // address is `/32`. Empty admits every source. A range with host bits
+  // set, such as `203.0.113.7/24`, is refused with `BAD_REQUEST`; a range
+  // given twice is kept once. Not enforced yet: the endpoint admits every
+  // source until enforcement lands.
+  repeated string endpoint_allow_list = 10 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // The request for GetCluster.
@@ -208,7 +217,8 @@ message CreateClusterRequest {
     (google.api.resource_reference).child_type = "kubernetes.origincloudapis.eu/Cluster"
   ];
 
-  // The cluster to create: its Kubernetes version, and optionally its tags.
+  // The cluster to create: its Kubernetes version, and optionally its tags
+  // and its endpoint allow-list.
   Cluster cluster = 2 [(google.api.field_behavior) = REQUIRED];
 
   // A UUID; a repeat with the same id returns the first request's
@@ -224,8 +234,8 @@ message UpdateClusterRequest {
   // The cluster, by its name, with the fields to change.
   Cluster cluster = 1 [(google.api.field_behavior) = REQUIRED];
 
-  // The fields to change: `tags`, the only one that can be. `*` is the
-  // same.
+  // The fields to change: `tags`, `endpoint_allow_list`, or both; `*` is
+  // both. Each is replaced whole.
   google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = REQUIRED];
 
   // A UUID; a repeat with the same id returns the cluster as the first
