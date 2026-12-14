@@ -142,6 +142,12 @@ message Cluster {
     (google.api.field_behavior) = OUTPUT_ONLY,
     (google.api.resource_reference).type = "*"
   ];
+
+  // The PEM of the CA that signs the API server's serving certificate at
+  // `endpoint`: what a kubeconfig trusts it by (its
+  // `certificate-authority-data`). Empty until the cluster is first
+  // `RUNNING`.
+  string certificate_authority = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // The request for GetCluster.
