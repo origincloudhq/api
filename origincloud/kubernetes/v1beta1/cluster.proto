@@ -77,6 +77,22 @@ service ClusterService {
       metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
     };
   }
+
+  // Issues break-glass credentials: a kubeconfig that signs in to the
+  // cluster as a cluster administrator with a client certificate, for when
+  // signing in with your Origin identity fails. The certificate is valid
+  // for at most one hour and names you as the Kubernetes user, in the
+  // `system:masters` group, which the cluster's own role bindings can't
+  // narrow. Every call issues a new certificate and is recorded in the
+  // organization's audit log. Needs
+  // `kubernetes.cluster.get_break_glass_credentials` on the cluster, which
+  // only `roles/kubernetes.admin` and `roles/owner` hold. The cluster must
+  // be `RUNNING`, and brought up since break-glass credentials exist; any
+  // other is refused with `CONFLICT`.
+  rpc GetBreakGlassCredentials(GetBreakGlassCredentialsRequest) returns (BreakGlassCredentials) {
+    option (google.api.http) = {get: "/v1beta1/{name=projects/*/regions/*/clusters/*}:getBreakGlassCredentials"};
+    option (google.api.method_signature) = "name";
+  }
 }
 
 // A Kubernetes cluster in a region, whose control plane Origin runs.
@@ -234,4 +250,27 @@ message DeleteClusterRequest {
     (google.api.field_info).format = UUID4,
     (google.api.field_behavior) = OPTIONAL
   ];
+}
+
+// The request for GetBreakGlassCredentials.
+message GetBreakGlassCredentialsRequest {
+  // The cluster to sign in to.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "kubernetes.origincloudapis.eu/Cluster"
+  ];
+}
+
+// Break-glass credentials for a cluster.
+message BreakGlassCredentials {
+  // A kubeconfig, in YAML, with the cluster's endpoint and the certificate
+  // authority its API server's certificate is checked against, and a client
+  // certificate with its private key. The private key is made for this
+  // response alone and isn't kept by Origin: store the kubeconfig as you
+  // would a password, and get a new one once it has expired.
+  string kubeconfig = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // When the client certificate expires, at most one hour after it was
+  // issued.
+  google.protobuf.Timestamp expire_time = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
