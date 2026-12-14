@@ -1,10 +1,10 @@
 syntax = "proto3";
 
 // Managed Kubernetes: clusters whose control plane Origin runs and keeps
-// highly available in one zone, with worker nodes of your own.
+// highly available, with worker nodes of your own.
 //
-// A cluster belongs to a project and a zone
-// (`projects/{project}/zones/{zone}/clusters/{cluster}`). Its control plane
+// A cluster belongs to a project and a region
+// (`projects/{project}/regions/{region}/clusters/{cluster}`). Its control plane
 // (the Kubernetes API server, controller manager and scheduler) runs on
 // Origin's side and never appears among your instances; its API is reached
 // at the cluster's `endpoint`.
@@ -27,16 +27,14 @@ service ClusterService {
 
   // Returns a cluster. Needs `kubernetes.cluster.get` on the cluster.
   rpc GetCluster(GetClusterRequest) returns (Cluster) {
-    option (google.api.http) = {get: "/v1beta1/{name=projects/*/zones/*/clusters/*}"};
+    option (google.api.http) = {get: "/v1beta1/{name=projects/*/regions/*/clusters/*}"};
     option (google.api.method_signature) = "name";
   }
 
-  // Lists a project's clusters in a zone, oldest first. Needs
-  // `kubernetes.cluster.list` on the project. For every zone's clusters,
-  // list the zones whose `services` name `kubernetes` with the location
-  // service (`location.origincloudapis.eu`), then each zone's clusters.
+  // Lists a project's clusters in a region, oldest first. Needs
+  // `kubernetes.cluster.list` on the project.
   rpc ListClusters(ListClustersRequest) returns (ListClustersResponse) {
-    option (google.api.http) = {get: "/v1beta1/{parent=projects/*/zones/*}/clusters"};
+    option (google.api.http) = {get: "/v1beta1/{parent=projects/*/regions/*}/clusters"};
     option (google.api.method_signature) = "parent";
   }
 
@@ -46,7 +44,7 @@ service ClusterService {
   // done once it is `RUNNING`, or failed once it is `FAILED`.
   rpc CreateCluster(CreateClusterRequest) returns (google.longrunning.Operation) {
     option (google.api.http) = {
-      post: "/v1beta1/{parent=projects/*/zones/*}/clusters"
+      post: "/v1beta1/{parent=projects/*/regions/*}/clusters"
       body: "cluster"
     };
     option (google.api.method_signature) = "parent,cluster";
@@ -61,7 +59,7 @@ service ClusterService {
   // effect at once.
   rpc UpdateCluster(UpdateClusterRequest) returns (Cluster) {
     option (google.api.http) = {
-      patch: "/v1beta1/{cluster.name=projects/*/zones/*/clusters/*}"
+      patch: "/v1beta1/{cluster.name=projects/*/regions/*/clusters/*}"
       body: "cluster"
     };
     option (google.api.method_signature) = "cluster,update_mask";
@@ -72,7 +70,7 @@ service ClusterService {
   // The cluster is `DELETING` at once; the operation is done once it is
   // gone, after which reading it answers `NOT_FOUND`.
   rpc DeleteCluster(DeleteClusterRequest) returns (google.longrunning.Operation) {
-    option (google.api.http) = {delete: "/v1beta1/{name=projects/*/zones/*/clusters/*}"};
+    option (google.api.http) = {delete: "/v1beta1/{name=projects/*/regions/*/clusters/*}"};
     option (google.api.method_signature) = "name";
     option (google.longrunning.operation_info) = {
       response_type: "google.protobuf.Empty"
@@ -81,11 +79,11 @@ service ClusterService {
   }
 }
 
-// A Kubernetes cluster in one zone, whose control plane Origin runs.
+// A Kubernetes cluster in a region, whose control plane Origin runs.
 message Cluster {
   option (google.api.resource) = {
     type: "kubernetes.origincloudapis.eu/Cluster"
-    pattern: "projects/{project}/zones/{zone}/clusters/{cluster}"
+    pattern: "projects/{project}/regions/{region}/clusters/{cluster}"
     plural: "clusters"
     singular: "cluster"
   };
@@ -113,7 +111,7 @@ message Cluster {
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
 
   // The Kubernetes minor version the control plane runs, `{major}.{minor}`
-  // such as `1.31`. It must be one the zone supports; a create with another
+  // such as `1.31`. It must be one the region supports; a create with another
   // is refused with `BAD_REQUEST`.
   string kubernetes_version = 2 [
     (google.api.field_behavior) = REQUIRED,
@@ -157,7 +155,7 @@ message GetClusterRequest {
 
 // The request for ListClusters.
 message ListClustersRequest {
-  // The zone whose clusters to list, `projects/{project}/zones/{zone}`.
+  // The region whose clusters to list, `projects/{project}/regions/{region}`.
   string parent = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).child_type = "kubernetes.origincloudapis.eu/Cluster"
@@ -182,7 +180,7 @@ message ListClustersResponse {
 
 // The request for CreateCluster.
 message CreateClusterRequest {
-  // The zone to create the cluster in, `projects/{project}/zones/{zone}`.
+  // The region to create the cluster in, `projects/{project}/regions/{region}`.
   string parent = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).child_type = "kubernetes.origincloudapis.eu/Cluster"

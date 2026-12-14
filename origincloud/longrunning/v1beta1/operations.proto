@@ -12,7 +12,9 @@ import "google/protobuf/timestamp.proto";
 
 // The long-running operations of a service: what its creates, updates and
 // deletes answer with, until their resource settles. Every service serves
-// this at its own host, for the operations its own methods return.
+// this at its own host, for the operations its own methods return: a zonal
+// service's are `projects/{project}/zones/{zone}/operations/{operation}`, a
+// regional service's `projects/{project}/regions/{region}/operations/{operation}`.
 //
 // An operation is done when its resource reaches the state its method
 // promises, or failed when it can't get there; that outcome never changes
@@ -24,7 +26,10 @@ service OperationService {
   // (-- api-linter: core::0151::operation-info=disabled
   //     aip.dev/not-precedent: it returns an operation, it doesn't start one. --)
   rpc GetOperation(GetOperationRequest) returns (google.longrunning.Operation) {
-    option (google.api.http) = {get: "/v1beta1/{name=projects/*/zones/*/operations/*}"};
+    option (google.api.http) = {
+      get: "/v1beta1/{name=projects/*/zones/*/operations/*}"
+      additional_bindings {get: "/v1beta1/{name=projects/*/regions/*/operations/*}"}
+    };
     option (google.api.method_signature) = "name";
   }
 
@@ -40,6 +45,10 @@ service OperationService {
     option (google.api.http) = {
       post: "/v1beta1/{name=projects/*/zones/*/operations/*}:wait"
       body: "*"
+      additional_bindings {
+        post: "/v1beta1/{name=projects/*/regions/*/operations/*}:wait"
+        body: "*"
+      }
     };
     option (google.api.method_signature) = "name,timeout";
     option idempotency_level = NO_SIDE_EFFECTS;
@@ -48,8 +57,9 @@ service OperationService {
 
 // The request for GetOperation.
 message GetOperationRequest {
-  // The operation to return, `projects/{project}/zones/{zone}/operations/{operation}`,
-  // exactly as a method returned it.
+  // The operation to return, `projects/{project}/zones/{zone}/operations/{operation}`
+  // or `projects/{project}/regions/{region}/operations/{operation}`, exactly
+  // as a method returned it.
   //
   // (-- api-linter: core::0131::request-name-reference=disabled
   //     aip.dev/not-precedent: google.longrunning.Operation declares no resource type. --)
