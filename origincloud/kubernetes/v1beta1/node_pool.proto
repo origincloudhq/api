@@ -1,0 +1,320 @@
+syntax = "proto3";
+
+// A cluster's node pools: the worker nodes of a managed Kubernetes cluster.
+//
+// A node pool belongs to a cluster
+// (`projects/{project}/regions/{region}/clusters/{cluster}/nodePools/{node_pool}`).
+// Its nodes are ordinary instances in the cluster's project, in one zone of
+// the cluster's region and in a subnet of your VPC: you see them among your
+// instances, and they are billed as instances. Origin keeps the pool at its
+// node count, and each node joins the cluster.
+package origincloud.kubernetes.v1beta1;
+
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/field_info.proto";
+import "google/api/resource.proto";
+import "google/longrunning/operations.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "origincloud/longrunning/v1beta1/operations.proto";
+
+// A cluster's node pools: creating, reading, listing, resizing, labelling
+// and deleting them.
+service NodePoolService {
+  option (google.api.default_host) = "kubernetes.origincloudapis.eu";
+
+  // Returns a node pool. Needs `kubernetes.node_pool.get` on the node pool.
+  rpc GetNodePool(GetNodePoolRequest) returns (NodePool) {
+    option (google.api.http) = {get: "/v1beta1/{name=projects/*/regions/*/clusters/*/nodePools/*}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Lists a cluster's node pools, oldest first. Needs
+  // `kubernetes.node_pool.list` on the cluster.
+  rpc ListNodePools(ListNodePoolsRequest) returns (ListNodePoolsResponse) {
+    option (google.api.http) = {get: "/v1beta1/{parent=projects/*/regions/*/clusters/*}/nodePools"};
+    option (google.api.method_signature) = "parent";
+  }
+
+  // Creates a node pool in a cluster. Needs `kubernetes.node_pool.create`
+  // on the cluster. Its nodes are instances in the cluster's project and
+  // count against its compute quotas. The node pool is `PROVISIONING` at
+  // once; the operation is done once it is `RUNNING`, with its nodes
+  // joined, or failed once it is `FAILED`.
+  rpc CreateNodePool(CreateNodePoolRequest) returns (google.longrunning.Operation) {
+    option (google.api.http) = {
+      post: "/v1beta1/{parent=projects/*/regions/*/clusters/*}/nodePools"
+      body: "node_pool"
+    };
+    option (google.api.method_signature) = "parent,node_pool";
+    option (google.longrunning.operation_info) = {
+      response_type: "NodePool"
+      metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
+    };
+  }
+
+  // Changes a node pool's node count, its nodes' labels or its tags. Needs
+  // `kubernetes.node_pool.update` on the node pool. The node pool is
+  // `UPDATING` while its nodes are added, removed or labelled; the
+  // operation is done once it is `RUNNING` again.
+  rpc UpdateNodePool(UpdateNodePoolRequest) returns (google.longrunning.Operation) {
+    option (google.api.http) = {
+      patch: "/v1beta1/{node_pool.name=projects/*/regions/*/clusters/*/nodePools/*}"
+      body: "node_pool"
+    };
+    option (google.api.method_signature) = "node_pool,update_mask";
+    option (google.longrunning.operation_info) = {
+      response_type: "NodePool"
+      metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
+    };
+  }
+
+  // Deletes a node pool and its nodes' instances, for good. Needs
+  // `kubernetes.node_pool.delete` on the node pool. The node pool is
+  // `DELETING` at once; the operation is done once it is gone, after which
+  // reading it answers `NOT_FOUND`.
+  rpc DeleteNodePool(DeleteNodePoolRequest) returns (google.longrunning.Operation) {
+    option (google.api.http) = {delete: "/v1beta1/{name=projects/*/regions/*/clusters/*/nodePools/*}"};
+    option (google.api.method_signature) = "name";
+    option (google.longrunning.operation_info) = {
+      response_type: "google.protobuf.Empty"
+      metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
+    };
+  }
+}
+
+// A group of a cluster's worker nodes, all alike, in one zone of the
+// cluster's region.
+message NodePool {
+  option (google.api.resource) = {
+    type: "kubernetes.origincloudapis.eu/NodePool"
+    pattern: "projects/{project}/regions/{region}/clusters/{cluster}/nodePools/{node_pool}"
+    plural: "nodePools"
+    singular: "nodePool"
+  };
+
+  // Where the node pool is in its lifecycle.
+  enum State {
+    // Not set.
+    STATE_UNSPECIFIED = 0;
+    // Its first nodes are being launched.
+    PROVISIONING = 1;
+    // It has its node count, and its nodes are in the cluster.
+    RUNNING = 2;
+    // Nodes are being added, removed or labelled; the nodes it keeps go on
+    // running workloads.
+    UPDATING = 3;
+    // Being deleted.
+    DELETING = 4;
+    // Its nodes couldn't be launched or removed; `state_reason` says why.
+    // It can be deleted again.
+    FAILED = 5;
+  }
+
+  // The node pool's resource name. Its last segment is the id the platform
+  // assigns, `np-{id}`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+
+  // The zone the nodes run in, by its full name,
+  // `//location.origincloudapis.eu/zones/{zone}`: one of the cluster's
+  // region. A pool's nodes are all in this one zone; spread a cluster's
+  // nodes over zones with a pool in each.
+  string zone = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = IMMUTABLE,
+    (google.api.resource_reference).type = "location.origincloudapis.eu/Zone"
+  ];
+
+  // Each node's instance type by its full name,
+  // `//compute.origincloudapis.eu/instanceTypes/{instance_type}`, such as
+  // `//compute.origincloudapis.eu/instanceTypes/gp1.core.2`: one whose
+  // `available` is true.
+  string instance_type = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = IMMUTABLE,
+    (google.api.resource_reference).type = "compute.origincloudapis.eu/InstanceType"
+  ];
+
+  // How many nodes the pool keeps. 0 keeps the pool without nodes.
+  // Lowering it removes nodes; raising it launches more.
+  int32 node_count = 4 [(google.api.field_behavior) = REQUIRED];
+
+  // The subnet the nodes' network interfaces are in, by its full name,
+  // `//network.origincloudapis.eu/projects/{project}/zones/{zone}/subnets/{subnet}`:
+  // one in the cluster's project and in the pool's `zone`.
+  string subnet = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = IMMUTABLE,
+    (google.api.resource_reference).type = "network.origincloudapis.eu/Subnet"
+  ];
+
+  // The security groups the nodes' network interfaces are in, by their full
+  // names,
+  // `//network.origincloudapis.eu/projects/{project}/regions/{region}/securityGroups/{security_group}`,
+  // in the cluster's project and region and in the subnet's VPC. Left
+  // empty, the VPC's default security group when it has one.
+  repeated string security_groups = 6 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.field_behavior) = IMMUTABLE,
+    (google.api.resource_reference).type = "network.origincloudapis.eu/SecurityGroup"
+  ];
+
+  // The size of each node's boot volume in GiB, at least 20; 30 when left
+  // at 0. A smaller size is refused with `BAD_REQUEST` rather than raised.
+  int32 boot_volume_size_gib = 7 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.field_behavior) = IMMUTABLE
+  ];
+
+  // The Kubernetes labels every node of the pool carries, such as
+  // `workload: batch`, for workloads to select nodes by. Keys and values
+  // follow Kubernetes's label syntax; keys under `kubernetes.io/` and
+  // `k8s.io/` are Kubernetes's own and refused.
+  map<string, string> node_labels = 8 [(google.api.field_behavior) = OPTIONAL];
+
+  // The Kubernetes taints every node of the pool carries, which keep off
+  // the workloads that don't tolerate them.
+  repeated NodeTaint node_taints = 9 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.field_behavior) = IMMUTABLE
+  ];
+
+  // Where the node pool is in its lifecycle.
+  State state = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Why the node pool is `FAILED`; empty otherwise.
+  string state_reason = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Labels of your own, at most 50. The `origin:name` tag is the name the
+  // console shows. Tags are on the node pool, not on its nodes: they change
+  // nothing inside the cluster.
+  map<string, string> tags = 12 [(google.api.field_behavior) = OPTIONAL];
+
+  // When the node pool was created.
+  google.protobuf.Timestamp create_time = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The principal that created the node pool, by its full name on iam:
+  // `//iam.origincloudapis.eu/users/{user}`, or
+  // `//iam.origincloudapis.eu/organizations/{organization}/serviceAccounts/{service_account}`.
+  string creator = 14 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "*"
+  ];
+}
+
+// A Kubernetes taint on a node: a workload is scheduled on the node, or
+// keeps running there, only if it tolerates the taint.
+message NodeTaint {
+  // What a taint does to the workloads that don't tolerate it.
+  enum Effect {
+    // Not set.
+    EFFECT_UNSPECIFIED = 0;
+    // They aren't scheduled on the node.
+    NO_SCHEDULE = 1;
+    // They are scheduled on the node only when no other node fits.
+    PREFER_NO_SCHEDULE = 2;
+    // They aren't scheduled on the node, and those already on it are
+    // evicted.
+    NO_EXECUTE = 3;
+  }
+
+  // The taint's key, in Kubernetes's label key syntax, such as
+  // `dedicated`.
+  string key = 1 [(google.api.field_behavior) = REQUIRED];
+
+  // The taint's value; may be empty.
+  string value = 2 [(google.api.field_behavior) = OPTIONAL];
+
+  // What the taint does.
+  Effect effect = 3 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The request for GetNodePool.
+message GetNodePoolRequest {
+  // The node pool to return.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "kubernetes.origincloudapis.eu/NodePool"
+  ];
+}
+
+// The request for ListNodePools.
+message ListNodePoolsRequest {
+  // The cluster whose node pools to list,
+  // `projects/{project}/regions/{region}/clusters/{cluster}`.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "kubernetes.origincloudapis.eu/Cluster"
+  ];
+
+  // The most node pools to return; the server clamps it, and 0 means its
+  // default.
+  int32 page_size = 2 [(google.api.field_behavior) = OPTIONAL];
+
+  // A previous response's `next_page_token`, for the page after it.
+  string page_token = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The response for ListNodePools.
+message ListNodePoolsResponse {
+  // The node pools on this page.
+  repeated NodePool node_pools = 1;
+
+  // The token for the next page; empty on the last one.
+  string next_page_token = 2;
+}
+
+// The request for CreateNodePool.
+message CreateNodePoolRequest {
+  // The cluster to create the node pool in,
+  // `projects/{project}/regions/{region}/clusters/{cluster}`.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "kubernetes.origincloudapis.eu/Cluster"
+  ];
+
+  // The node pool to create.
+  NodePool node_pool = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // A UUID; a repeat with the same id returns the first request's
+  // operation instead of creating a second node pool.
+  string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// The request for UpdateNodePool.
+message UpdateNodePoolRequest {
+  // The node pool, by its name, with the fields to change.
+  NodePool node_pool = 1 [(google.api.field_behavior) = REQUIRED];
+
+  // The fields to change: any of `node_count`, `node_labels` and `tags`.
+  // `*` is all three.
+  google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // A UUID; a repeat with the same id returns the first request's
+  // operation instead of changing the node pool again.
+  string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// The request for DeleteNodePool.
+message DeleteNodePoolRequest {
+  // The node pool to delete.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "kubernetes.origincloudapis.eu/NodePool"
+  ];
+
+  // A UUID; a repeat with the same id returns the first request's
+  // operation.
+  string request_id = 2 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
