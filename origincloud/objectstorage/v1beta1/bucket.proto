@@ -187,6 +187,24 @@ message Bucket {
     PUBLIC_READ = 2;
   }
 
+  // Whether a bucket serves requests yet.
+  enum State {
+    // Not set.
+    STATE_UNSPECIFIED = 0;
+    // The bucket's encryption key or storage is still being set up, usually
+    // for a few seconds after CreateBucket. Every S3 request on it is
+    // answered `503 ServiceUnavailable` with `Retry-After`; retry it.
+    CREATING = 1;
+    // The bucket serves S3 requests.
+    ACTIVE = 2;
+    // Setting up the bucket's encryption key or storage was refused;
+    // `state_reason` says why and what to do. The platform keeps trying, and
+    // the bucket becomes `ACTIVE` by itself once the cause is fixed. Every S3
+    // request on it is answered `409 InvalidBucketState`, which retrying
+    // doesn't change.
+    FAILED = 3;
+  }
+
   // A bucket's static website: which object answers a path ending in `/`,
   // and which answers a key that doesn't exist.
   message Website {
@@ -270,6 +288,14 @@ message Bucket {
   // `website` is. The site is served there only while the bucket is
   // `PUBLIC_READ`.
   string website_uri = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Whether the bucket serves requests yet. Independent of `blocked`: a
+  // blocked bucket is refused whatever its state.
+  State state = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Why the bucket is `FAILED`, and what fixes it; empty in any other
+  // state.
+  string state_reason = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // The request for GetBucket.
