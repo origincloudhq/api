@@ -127,6 +127,11 @@ message ImageFamily {
   // Whether an instance can be launched from the family now. Instances
   // launched from a family no longer offered are unaffected.
   bool available = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Whether the family is offered for picking. A family that isn't listed
+  // is made for one purpose, such as the nodes of a Kubernetes cluster, and
+  // still launches by name.
+  bool listed = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // The request for GetInstanceType.
@@ -179,6 +184,7 @@ message ListImageFamiliesRequest {}
 // (-- api-linter: core::0158::response-next-page-token-field=disabled
 //     aip.dev/not-precedent: a platform-bounded catalog of a few families. --)
 message ListImageFamiliesResponse {
-  // Every image family, by name.
+  // Every image family, those not listed included, in the order the
+  // platform offers them.
   repeated ImageFamily image_families = 1;
 }
