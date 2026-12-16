@@ -59,21 +59,25 @@ import "google/protobuf/timestamp.proto";
 //   compute makes no new grants on the organization's keys.
 //
 // A user known only by an email address can be granted a role as
-// `user:{email}`. If one enabled account has verified the address, the
-// binding is made to that account and names it by its full name, as if
-// it had been named so. If none has, the binding is pending, and the
-// platform sends the address an invitation email. `UserService.LookupUser`
-// answers the account's name without granting anything.
+// `user:{email}`. Under an organization, if one enabled account has
+// verified the address, the binding is made to that account and names it
+// by its full name, as if it had been named so. If none has, the binding
+// is pending, and the platform sends the address an invitation email.
+// Under a project, the binding is always pending and the address is
+// always sent an invitation, whether or not an account has verified it,
+// so the answer doesn't tell which. `UserService.LookupUser` answers the
+// account's name without granting anything.
 //
 // A binding is `ACTIVE` or `PENDING`. A pending binding is an invitation:
-// a role granted to an email address that has no account yet. An address
-// holds at most one pending binding of a role in an organization. It grants
-// nothing and counts toward no permission check. When someone signs up
-// with that address and verifies it, the binding becomes active under the
-// same name, and its member becomes the new user. It is activated only
-// while whoever created it still holds every permission of the role in
-// the organization; otherwise it is dropped. A pending binding is always
-// on the whole organization, under `organizations/{organization}`.
+// a role granted to an email address, on the whole organization or the
+// whole project it is under. An address holds at most one pending binding
+// of a role under one parent. It grants nothing and counts toward no
+// permission check. When an account that verified the address signs in,
+// or calls `UserService.ActivatePendingRoleBindings`, the binding becomes
+// active under the same name, and its member becomes that user. It is
+// activated only while whoever created it still holds every permission of
+// the role under its parent; otherwise it is dropped. Deleting a project
+// removes the pending bindings under it.
 service RoleBindingService {
   option (google.api.default_host) = "iam.origincloudapis.eu";
 
@@ -133,17 +137,25 @@ service RoleBindingService {
   // account, bind `roles/iam.service-account-token-creator` with
   // `resources` listing that account.
   //
-  // With `member` set to `user:{email}`, the account that verified the
-  // address is bound, as above. If no enabled account has verified it, the
-  // binding is created `PENDING`, organization-wide, and an invitation
-  // email is sent to the address. That also needs `iam.member.create` on
-  // the organization, and is refused with `BAD_REQUEST` when the parent is
-  // a project or `resources` is set, and with `CONFLICT` when the address
-  // already holds a pending
-  // binding of the role in the organization. An address more than one
-  // account has verified is refused with `CONFLICT`. Repeated under its
-  // `request_id`, the call answers with the binding it created, pending or
-  // since activated.
+  // With `member` set to `user:{email}` under an organization, the account
+  // that verified the address is bound, as above. If no enabled account has
+  // verified it, the binding is created `PENDING` and an invitation email
+  // is sent to the address. That also needs `iam.member.create` on the
+  // organization, and is refused with `BAD_REQUEST` when `resources` is
+  // set. An address more than one account has verified is refused with
+  // `CONFLICT`.
+  //
+  // With `member` set to `user:{email}` under a project, the binding is
+  // always created `PENDING` and an invitation email is sent to the
+  // address, whether or not an account has verified it. That needs
+  // `iam.member.create` on the project as well, checked before the address
+  // is looked up, and is refused with `BAD_REQUEST` when `resources` is
+  // set.
+  //
+  // A pending binding is refused with `CONFLICT` when the address already
+  // holds a pending binding of the role under the same parent. Repeated
+  // under its `request_id`, the call answers with the binding it created,
+  // pending or since activated.
   rpc CreateRoleBinding(CreateRoleBindingRequest) returns (RoleBinding) {
     option (google.api.http) = {
       post: "/v1beta1/{parent=organizations/*}/roleBindings"
@@ -227,8 +239,8 @@ message RoleBinding {
     STATE_UNSPECIFIED = 0;
     // The member holds the role.
     ACTIVE = 1;
-    // An invitation to an email address with no account yet: it grants
-    // nothing until someone signs up with the address and verifies it.
+    // An invitation to an email address: it grants nothing until an
+    // account that verified the address accepts it.
     PENDING = 2;
   }
 
