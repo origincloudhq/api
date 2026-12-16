@@ -19,13 +19,19 @@ import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 
 // Role bindings: each grants one role to one member, in a whole
-// organization or in one of its projects. A binding can be limited
-// further, to a list of resources within its organization or project,
-// such as one of its service accounts. A member's access is the union
-// of its bindings. Each binding is managed on its own, so creating,
-// updating or deleting one never touches another, whoever made it. Of a
-// binding, only `resources` can change; its member, role and scope never
-// do.
+// organization or in one of its projects. A binding belongs to the place
+// it grants on, and its name says which:
+// `organizations/{organization}/roleBindings/{role_binding}` grants on the
+// organization and every project in it,
+// `projects/{project}/roleBindings/{role_binding}` on that project alone.
+// Every call on a binding is checked on that parent, so a member granted
+// `iam.role.assign` in one project can manage that project's bindings, and
+// no other. A binding can be limited further, to a list of resources
+// within its organization or project, such as one of its service
+// accounts. A member's access is the union of its bindings. Each binding
+// is managed on its own, so creating, updating or deleting one never
+// touches another, whoever made it. Of a binding, only `resources` can
+// change; its member, role and parent never do.
 //
 // A binding's `resources` lists the full names of the resources it grants
 // its role on, such as one secret of a project. A binding with `resources`
@@ -67,43 +73,58 @@ import "google/protobuf/timestamp.proto";
 // same name, and its member becomes the new user. It is activated only
 // while whoever created it still holds every permission of the role in
 // the organization; otherwise it is dropped. A pending binding is always
-// on the whole organization.
+// on the whole organization, under `organizations/{organization}`.
 service RoleBindingService {
   option (google.api.default_host) = "iam.origincloudapis.eu";
 
-  // Returns a role binding. Needs `iam.member.list` on the organization.
+  // Returns a role binding. Needs `iam.member.list` on its parent, the
+  // organization or the project.
   rpc GetRoleBinding(GetRoleBindingRequest) returns (RoleBinding) {
-    option (google.api.http) = {get: "/v1beta1/{name=organizations/*/roleBindings/*}"};
+    option (google.api.http) = {
+      get: "/v1beta1/{name=organizations/*/roleBindings/*}"
+      additional_bindings {get: "/v1beta1/{name=projects/*/roleBindings/*}"}
+    };
     option (google.api.method_signature) = "name";
   }
 
-  // Lists an organization's role bindings, active and pending, oldest
-  // first, optionally only a member's or a project's, or only those that
-  // apply to one resource.
-  // Needs
-  // `iam.member.list` on the organization. With the parent
-  // `organizations/-` it lists the caller's own active bindings in every
-  // organization and needs no permission; `member` must be empty there.
+  // Lists role bindings, oldest first, optionally only a member's, or only
+  // those that apply to one resource.
+  //
+  // With an organization as the parent, lists every binding in it, active
+  // and pending: the organization's own and those of each of its projects.
+  // That list can be limited to one project's with `project`. Needs
+  // `iam.member.list` on the organization.
+  //
+  // With a project as the parent, lists that project's bindings alone,
+  // never the organization's, though those apply in the project too.
+  // Needs `iam.member.list` on the project; `project` must be empty.
+  //
+  // With the parent `organizations/-`, lists the caller's own active
+  // bindings in every organization and needs no permission; `member` must
+  // be empty there.
   rpc ListRoleBindings(ListRoleBindingsRequest) returns (ListRoleBindingsResponse) {
-    option (google.api.http) = {get: "/v1beta1/{parent=organizations/*}/roleBindings"};
+    option (google.api.http) = {
+      get: "/v1beta1/{parent=organizations/*}/roleBindings"
+      additional_bindings {get: "/v1beta1/{parent=projects/*}/roleBindings"}
+    };
     option (google.api.method_signature) = "parent";
   }
 
-  // Grants a role to a member. Needs `iam.role.assign` on the
-  // organization, for a project binding as well, and every permission of
-  // the role at the binding's scope: a permission held on the organization
-  // counts for any scope, one held on a project only for that project. A
+  // Grants a role to a member, on the parent: the organization, or one of
+  // its projects. Needs `iam.role.assign` on the parent, and every
+  // permission of the role there: a permission held on the organization
+  // counts for any parent, one held on a project only for that project. A
   // binding with `resources` needs every permission of the role on each
   // resource it lists: a permission held on the resource's scope counts,
   // and so does one held through a binding that lists the resource.
   // Refused with `NOT_FOUND` when `member` names a user without an enabled
   // account or a service account of another organization.
-  // Refused with `CONFLICT` when the member already holds the role at that
-  // scope with the same `resources`; a binding with other `resources`
+  // Refused with `CONFLICT` when the member already holds the role under
+  // that parent with the same `resources`; a binding with other `resources`
   // stands beside it. Refused
   // with `BAD_REQUEST`, naming the entry, when an entry of `resources` isn't
   // a full name, is a resource of a kind that can't be listed, is outside
-  // the binding's organization or project, or is listed twice; when
+  // the parent, or is listed twice; when
   // `resources` has more than 100 entries, or lists a kind of resource
   // none of the role's permissions applies to. Refused with `BAD_REQUEST`
   // when the member is a deleted service account, names no service agent
@@ -116,8 +137,9 @@ service RoleBindingService {
   // address is bound, as above. If no enabled account has verified it, the
   // binding is created `PENDING`, organization-wide, and an invitation
   // email is sent to the address. That also needs `iam.member.create` on
-  // the organization, and is refused with `BAD_REQUEST` when `project` or
-  // `resources` is set and with `CONFLICT` when the address already holds a pending
+  // the organization, and is refused with `BAD_REQUEST` when the parent is
+  // a project or `resources` is set, and with `CONFLICT` when the address
+  // already holds a pending
   // binding of the role in the organization. An address more than one
   // account has verified is refused with `CONFLICT`. Repeated under its
   // `request_id`, the call answers with the binding it created, pending or
@@ -126,19 +148,26 @@ service RoleBindingService {
     option (google.api.http) = {
       post: "/v1beta1/{parent=organizations/*}/roleBindings"
       body: "role_binding"
+      additional_bindings {
+        post: "/v1beta1/{parent=projects/*}/roleBindings"
+        body: "role_binding"
+      }
     };
     option (google.api.method_signature) = "parent,role_binding";
   }
 
-  // Removes a role binding. Needs `iam.role.revoke` on the organization
-  // and every permission of the role at the binding's scope, as
+  // Removes a role binding. Needs `iam.role.revoke` on its parent and
+  // every permission of the role there, as
   // CreateRoleBinding does. Refused with `CONFLICT`, removing nothing,
   // when it is the organization's last organization-wide binding of
   // `roles/owner`: bind another owner first. Deleting a pending binding
   // withdraws the invitation: signing up with its address afterwards
   // grants nothing.
   rpc DeleteRoleBinding(DeleteRoleBindingRequest) returns (google.protobuf.Empty) {
-    option (google.api.http) = {delete: "/v1beta1/{name=organizations/*/roleBindings/*}"};
+    option (google.api.http) = {
+      delete: "/v1beta1/{name=organizations/*/roleBindings/*}"
+      additional_bindings {delete: "/v1beta1/{name=projects/*/roleBindings/*}"}
+    };
     option (google.api.method_signature) = "name";
   }
 
@@ -147,22 +176,22 @@ service RoleBindingService {
   // other field of a binding can change. The new list replaces the old one
   // at once: the member keeps the role on every entry in both throughout,
   // gains it on the entries added and loses it on those removed. An empty
-  // list widens the binding to its whole scope. The new list is checked as
+  // list widens the binding to its whole parent. The new list is checked as
   // on CreateRoleBinding, and refused with `BAD_REQUEST` for the same
   // entries.
   //
-  // Needs `iam.role.assign` on the organization, and every permission of
-  // the role on each resource of the new list and of the old one, as
+  // Needs `iam.role.assign` on the binding's parent, and every permission
+  // of the role on each resource of the new list and of the old one, as
   // CreateRoleBinding and DeleteRoleBinding need: a permission held on the
-  // binding's scope counts, and so does one held through a binding that
-  // lists the resource; for a binding on its whole scope, only one held on
-  // that scope counts. Refused with `NOT_FOUND` when the organization has no
-  // such binding, and with `BAD_REQUEST` when `update_mask` is empty or names
+  // parent counts, and so does one held through a binding that lists the
+  // resource; for a binding on its whole parent, only one held there
+  // counts. Refused with `NOT_FOUND` when the parent has no such binding,
+  // and with `BAD_REQUEST` when `update_mask` is empty or names
   // another field, and for a pending binding, which is on the whole
   // organization until it is active. Refused with `CONFLICT`, naming it,
-  // when another binding of the role to the member at the binding's scope
+  // when another binding of the role to the member under the same parent
   // already has the new list, or, for an empty list, is on the whole
-  // scope. Recorded in the audit log, naming the
+  // parent. Recorded in the audit log, naming the
   // entries added and removed, unless the list stayed the same. Repeated
   // under its `request_id`, the call answers with the binding as it is now
   // and changes nothing.
@@ -170,19 +199,24 @@ service RoleBindingService {
     option (google.api.http) = {
       patch: "/v1beta1/{role_binding.name=organizations/*/roleBindings/*}"
       body: "role_binding"
+      additional_bindings {
+        patch: "/v1beta1/{role_binding.name=projects/*/roleBindings/*}"
+        body: "role_binding"
+      }
     };
     option (google.api.method_signature) = "role_binding,update_mask";
   }
 }
 
-// One role granted to one member, organization-wide or in one project,
-// optionally only on a list of resources there. Only
+// One role granted to one member, on its parent: an organization, or one
+// of its projects. Optionally only on a list of resources there. Only
 // its list of resources can be changed, with UpdateRoleBinding; to change
 // anything else, delete the binding and create another.
 message RoleBinding {
   option (google.api.resource) = {
     type: "iam.origincloudapis.eu/RoleBinding"
     pattern: "organizations/{organization}/roleBindings/{role_binding}"
+    pattern: "projects/{project}/roleBindings/{role_binding}"
     plural: "roleBindings"
     singular: "roleBinding"
   };
@@ -198,8 +232,10 @@ message RoleBinding {
     PENDING = 2;
   }
 
-  // The binding's resource name. A pending binding keeps its name when it
-  // becomes active.
+  // The binding's resource name, under the place it grants on:
+  // `organizations/{organization}/roleBindings/{role_binding}` or
+  // `projects/{project}/roleBindings/{role_binding}`. A pending binding
+  // keeps its name when it becomes active.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
 
   // The full name of who holds the role: a user,
@@ -229,15 +265,10 @@ message RoleBinding {
     (google.api.resource_reference).type = "iam.origincloudapis.eu/Role"
   ];
 
-  // The full name of the project the binding is limited to, one of the
-  // organization's: `//resourcemanager.origincloudapis.eu/projects/{project}`.
-  // Empty for a binding on the whole organization, which covers every
-  // project in it.
-  string project = 5 [
-    (google.api.field_behavior) = OPTIONAL,
-    (google.api.field_behavior) = IMMUTABLE,
-    (google.api.resource_reference).type = "resourcemanager.origincloudapis.eu/Project"
-  ];
+  // A binding's name says which project it grants on: create it under
+  // `projects/{project}`.
+  reserved 5;
+  reserved "project";
 
   // A binding is on an organization or a project: to limit one to a
   // service account, list the account in `resources`.
@@ -264,11 +295,10 @@ message RoleBinding {
   // organization or project, such as
   // `//secretmanager.origincloudapis.eu/projects/{project}/regions/{region}/secrets/{secret}`,
   // in name order; at most 100. The binding grants its role on these
-  // resources alone, and nothing on the rest of its scope or on the
+  // resources alone, and nothing on the rest of its parent or on the
   // organization or the project itself. Empty for a binding on its whole
-  // scope. Each entry must be a resource of the binding's organization, in
-  // the binding's project if `project` is set, of a kind that can be
-  // listed. Never set on a pending binding. A resource deleted after the binding was created stays listed,
+  // parent. Each entry must be a resource in the binding's parent, of a
+  // kind that can be listed. Never set on a pending binding. A resource deleted after the binding was created stays listed,
   // and the binding covers a resource created later under the same name.
   // The one field UpdateRoleBinding changes.
   repeated string resources = 10 [
@@ -289,9 +319,10 @@ message GetRoleBindingRequest {
 
 // The request for ListRoleBindings.
 message ListRoleBindingsRequest {
-  // The organization whose bindings to list, `organizations/{organization}`,
-  // or `organizations/-` for the caller's own bindings in every
-  // organization.
+  // Whose bindings to list: an organization's, its projects' included,
+  // `organizations/{organization}`; one project's,
+  // `projects/{project}`; or `organizations/-` for the caller's own
+  // bindings in every organization.
   string parent = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).child_type = "iam.origincloudapis.eu/RoleBinding"
@@ -308,9 +339,10 @@ message ListRoleBindingsRequest {
     (google.api.resource_reference).type = "*"
   ];
 
-  // Only the bindings limited to this project, by its full name,
+  // Only the bindings under this project, by its full name,
   // `//resourcemanager.origincloudapis.eu/projects/{project}`. Every
-  // binding, organization-wide or not, when empty.
+  // binding, the organization's and its projects', when empty. Must be
+  // empty when the parent is a project.
   //
   // (-- api-linter: core::0132::request-unknown-fields=disabled
   //     aip.dev/not-precedent: a typed filter, in place of a filter string. --)
@@ -339,7 +371,7 @@ message ListRoleBindingsRequest {
   // Combines with the other filters. Refused with `BAD_REQUEST` when it
   // isn't a full name or names a kind of resource a binding can't list:
   // only the bindings on its organization or project apply to such a
-  // resource, which the `project` filter, or none, lists.
+  // resource, which the project's list, or the organization's, holds.
   //
   // (-- api-linter: core::0132::request-unknown-fields=disabled
   //     aip.dev/not-precedent: a typed filter, in place of a filter string. --)
@@ -360,15 +392,16 @@ message ListRoleBindingsResponse {
 
 // The request for CreateRoleBinding.
 message CreateRoleBindingRequest {
-  // The organization to create the binding in,
-  // `organizations/{organization}`.
+  // Where the binding grants: an organization,
+  // `organizations/{organization}`, or one of its projects,
+  // `projects/{project}`.
   string parent = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).child_type = "iam.origincloudapis.eu/RoleBinding"
   ];
 
-  // The binding to create: its member and role, and optionally its
-  // project and its list of resources.
+  // The binding to create: its member and role, and optionally its list
+  // of resources.
   RoleBinding role_binding = 2 [(google.api.field_behavior) = REQUIRED];
 
   // A UUID. A repeat of the request with the same `request_id` within a
