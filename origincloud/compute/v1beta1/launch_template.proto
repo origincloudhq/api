@@ -341,16 +341,18 @@ message LaunchTemplateData {
   ];
 
   // The full name of the key pair whose public key is installed for
-  // `login_user`, in the launch's project.
+  // `login_user`, in the launch's project. Left empty, the instance is
+  // launched without one: its login user is still created, with no SSH key
+  // installed, so nobody can log in to it over SSH.
   string key_pair = 4 [
-    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = OPTIONAL,
     (google.api.resource_reference).type = "compute.origincloudapis.eu/KeyPair"
   ];
 
   // The account to log in as: a user created at first boot that holds the
-  // key pair. A POSIX user name of at most 32 lowercase letters, digits,
-  // underscores and hyphens, starting with a letter or an underscore, and
-  // not `root`. The image's `default_user` when left empty.
+  // key pair, when there is one. A POSIX user name of at most 32 lowercase
+  // letters, digits, underscores and hyphens, starting with a letter or an
+  // underscore, and not `root`. The image's `default_user` when left empty.
   string login_user = 5 [(google.api.field_behavior) = OPTIONAL];
 
   // The boot volume's size and storage class. The image's size on the
