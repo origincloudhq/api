@@ -26,17 +26,17 @@ import "google/protobuf/timestamp.proto";
 // A key's grants.
 //
 // Making, renewing and deleting a grant needs `kms.grant.create`,
-// `kms.grant.update` and `kms.grant.delete` on the key's project, which the
+// `kms.grant.update` and `kms.grant.delete` on the key, which the
 // platform's own services hold where you let them use your keys; none of
 // them lets the holder use the key itself. Reading and listing need
-// `kms.grant.get` and `kms.grant.list`.
+// `kms.grant.get` and `kms.grant.list` on the key.
 service GrantService {
   option (google.api.default_host) = "kms.origincloudapis.eu";
 
   // Returns a grant that hasn't expired; an expired one is `NOT_FOUND`. A
   // grant made moments ago may be refused with `SERVICE_UNAVAILABLE`,
   // retryable, until its zone's change arrives. Needs `kms.grant.get` on
-  // the project.
+  // the key.
   rpc GetGrant(GetGrantRequest) returns (Grant) {
     option (google.api.http) = {get: "/v1beta1/{name=projects/*/regions/*/keys/*/grants/*}"};
     option (google.api.method_signature) = "name";
@@ -44,7 +44,7 @@ service GrantService {
 
   // Lists a key's grants that haven't expired, in every zone, ordered by
   // name. A grant made moments ago may be missing from the list until its
-  // zone's change arrives. Needs `kms.grant.list` on the project.
+  // zone's change arrives. Needs `kms.grant.list` on the key.
   rpc ListGrants(ListGrantsRequest) returns (ListGrantsResponse) {
     option (google.api.http) = {get: "/v1beta1/{parent=projects/*/regions/*/keys/*}/grants"};
     option (google.api.method_signature) = "parent";
@@ -55,7 +55,7 @@ service GrantService {
   // the region's, an empty encryption context, or a `ttl` outside 1 to 60
   // minutes, with `CONFLICT` for a key that isn't enabled, and with
   // `FORBIDDEN` for an encryption context retired on the key. Needs
-  // `kms.grant.create` on the project.
+  // `kms.grant.create` on the key.
   rpc CreateGrant(CreateGrantRequest) returns (Grant) {
     option (google.api.http) = {
       post: "/v1beta1/{parent=projects/*/regions/*/keys/*}/grants"
@@ -67,7 +67,7 @@ service GrantService {
   // Extends a grant that hasn't expired to `ttl` from now. An expired
   // grant isn't renewed: `CONFLICT`, and a new one is made instead. A grant
   // whose encryption context was retired on the key since isn't renewed
-  // either: `FORBIDDEN`. Needs `kms.grant.update` on the project.
+  // either: `FORBIDDEN`. Needs `kms.grant.update` on the key.
   rpc RenewGrant(RenewGrantRequest) returns (Grant) {
     option (google.api.http) = {
       post: "/v1beta1/{name=projects/*/regions/*/keys/*/grants/*}:renew"
@@ -77,7 +77,7 @@ service GrantService {
   }
 
   // Ends a grant before it expires: from then on it opens nothing. Needs
-  // `kms.grant.delete` on the project.
+  // `kms.grant.delete` on the key.
   rpc DeleteGrant(DeleteGrantRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {delete: "/v1beta1/{name=projects/*/regions/*/keys/*/grants/*}"};
     option (google.api.method_signature) = "name";
