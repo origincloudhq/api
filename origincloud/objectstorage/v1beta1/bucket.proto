@@ -21,8 +21,9 @@ import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
 // Buckets: creating, reading, listing and deleting them, switching
-// whether they accept HMAC keys and whether their objects are public, and
-// configuring their static website.
+// whether they accept HMAC keys and whether their objects are public,
+// configuring their static website, and reading and setting their
+// versioning.
 service ObjectStorageService {
   option (google.api.default_host) = "objectstorage.origincloudapis.eu";
 
@@ -148,6 +149,45 @@ service ObjectStorageService {
       body: "*"
     };
     option (google.api.method_signature) = "name,website";
+  }
+
+  // Returns a bucket's versioning, read from the bucket's storage at the
+  // time of the call: the same state S3's `GetBucketVersioning`
+  // (`GET /{bucket}?versioning`) reports, whichever of the two set it.
+  // Needs `objectstorage.bucket.get_versioning` on the bucket, the
+  // permission S3's `GetBucketVersioning` needs. A bucket that doesn't
+  // exist, or was deleted, is refused with `NOT_FOUND`. If the bucket's
+  // storage can't be asked now, the call is refused with `UNAVAILABLE`, to
+  // be retried.
+  rpc GetBucketVersioning(GetBucketVersioningRequest) returns (BucketVersioning) {
+    option (google.api.http) = {get: "/v1beta1/{name=projects/*/regions/*/buckets/*/versioning}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Turns a bucket's versioning on (`ENABLED`) or pauses it (`SUSPENDED`),
+  // and returns the versioning as it stands after, as S3's
+  // `PutBucketVersioning` (`PUT /{bucket}?versioning`) does: the two set
+  // the same state, and either reads what the other set. Setting the state
+  // the bucket has already succeeds and changes nothing. A bucket can't go
+  // back to `UNVERSIONED` once versioning was enabled: `UNVERSIONED` and
+  // `STATUS_UNSPECIFIED` are refused with `BAD_REQUEST`.
+  //
+  // A bucket that doesn't exist, or was deleted, is refused with
+  // `NOT_FOUND`. A bucket the platform blocked for abuse (`blocked`) is
+  // refused with `FAILED_PRECONDITION`. A bucket whose storage is still
+  // being set up (`CREATING`), or whose storage can't be asked now, is
+  // refused with `UNAVAILABLE`, to be retried. Needs
+  // `objectstorage.bucket.set_versioning` on the bucket, the permission
+  // S3's `PutBucketVersioning` needs.
+  //
+  // (-- api-linter: core::0134::synonyms=disabled
+  //     aip.dev/not-precedent: it sets one state the bucket's storage holds, as S3's PutBucketVersioning does, with the permission that call needs; an Update with a field mask would suggest fields of its own. --)
+  rpc SetBucketVersioning(SetBucketVersioningRequest) returns (BucketVersioning) {
+    option (google.api.http) = {
+      post: "/v1beta1/{name=projects/*/regions/*/buckets/*/versioning}:set"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name,status";
   }
 }
 
@@ -298,6 +338,47 @@ message Bucket {
   string state_reason = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
+// A bucket's versioning: whether overwriting or deleting an object keeps
+// its earlier version. It is held by the bucket's storage, and S3's
+// `GetBucketVersioning` and `PutBucketVersioning` read and set the same
+// state.
+message BucketVersioning {
+  option (google.api.resource) = {
+    type: "objectstorage.origincloudapis.eu/BucketVersioning"
+    pattern: "projects/{project}/regions/{region}/buckets/{bucket}/versioning"
+    plural: "bucketVersionings"
+    singular: "bucketVersioning"
+  };
+
+  // A bucket's versioning status, as S3 names it.
+  //
+  // (-- api-linter: core::0216::synonyms=disabled
+  //     aip.dev/not-precedent: it is S3's versioning `Status`, named as S3 names it, not a lifecycle state. --)
+  enum Status {
+    // Not set.
+    STATUS_UNSPECIFIED = 0;
+    // Versioning was never enabled: an overwrite or a delete replaces or
+    // removes the object, and keeps nothing. S3 reports no `Status`. Every
+    // bucket starts here, and can't return here once it left.
+    UNVERSIONED = 1;
+    // Every overwrite and delete keeps the object's earlier version, which
+    // stays readable by its `versionId` and is stored and billed until it
+    // is deleted, by hand or by a lifecycle rule. S3's `Enabled`.
+    ENABLED = 2;
+    // New overwrites and deletes keep no earlier version, as an
+    // unversioned bucket's, while the versions kept before stay. S3's
+    // `Suspended`.
+    SUSPENDED = 3;
+  }
+
+  // The versioning's resource name,
+  // `projects/{project}/regions/{region}/buckets/{bucket}/versioning`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+
+  // The bucket's versioning status.
+  Status status = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
 // The request for GetBucket.
 message GetBucketRequest {
   // The bucket to return.
@@ -386,6 +467,9 @@ message CreateBucketRequest {
 }
 
 // The request for DeleteBucket.
+//
+// (-- api-linter: core::0135::force-field=disabled
+//     aip.dev/not-precedent: a bucket's only child is its versioning, a singleton its storage holds, which goes with the bucket; nothing is cascaded that a force would confirm. --)
 message DeleteBucketRequest {
   // The bucket to delete.
   string name = 1 [
@@ -457,6 +541,38 @@ message SetBucketWebsiteRequest {
 
   // A UUID; a repeat with the same id within a day returns the bucket as
   // the first request left it instead of setting the website again.
+  string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// The request for GetBucketVersioning.
+message GetBucketVersioningRequest {
+  // The versioning to return,
+  // `projects/{project}/regions/{region}/buckets/{bucket}/versioning`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "objectstorage.origincloudapis.eu/BucketVersioning"
+  ];
+}
+
+// The request for SetBucketVersioning.
+message SetBucketVersioningRequest {
+  // The versioning to set,
+  // `projects/{project}/regions/{region}/buckets/{bucket}/versioning`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "objectstorage.origincloudapis.eu/BucketVersioning"
+  ];
+
+  // `ENABLED` to keep every object's earlier versions, `SUSPENDED` to stop
+  // keeping new ones. `UNVERSIONED` and `STATUS_UNSPECIFIED` are refused
+  // with `BAD_REQUEST`.
+  BucketVersioning.Status status = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // A UUID; a repeat with the same id within a day returns the versioning
+  // as the first request left it instead of setting it again.
   string request_id = 3 [
     (google.api.field_info).format = UUID4,
     (google.api.field_behavior) = OPTIONAL
