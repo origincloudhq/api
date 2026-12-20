@@ -17,6 +17,7 @@ import "google/api/field_info.proto";
 import "google/api/resource.proto";
 import "google/longrunning/operations.proto";
 import "google/protobuf/field_mask.proto";
+import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 import "origincloud/compute/v1beta1/health_check.proto";
 import "origincloud/compute/v1beta1/launch_template.proto";
@@ -400,6 +401,20 @@ message Instance {
     (google.api.field_behavior) = OPTIONAL,
     (google.api.resource_reference).type = "compute.origincloudapis.eu/PlacementGroup"
   ];
+
+  // The configuration the image family's schema asks for, as a JSON object,
+  // as `LaunchTemplateData.image_config` describes it: checked at launch
+  // against `image_config_schema_version` of the family's schema and
+  // stored as given. Fixed at launch: a different block is a new instance.
+  google.protobuf.Struct image_config = 23 [
+    (google.api.field_behavior) = IMMUTABLE,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+
+  // The version of the image family's configuration schema `image_config`
+  // was checked against: the one the instance's image implements. 0 for an
+  // instance launched without a block.
+  int32 image_config_schema_version = 24 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // An instance's boot volume.
