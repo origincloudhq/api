@@ -6,6 +6,7 @@ import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
+import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
 // The catalog of instance types: every size the platform publishes, each
@@ -42,7 +43,8 @@ service ImageFamilyService {
   }
 
   // Lists every image family, including those no longer offered: check
-  // `available` before launching from one.
+  // `available` before launching from one. Leaves out each family's
+  // `config_schemas`, for size: `GetImageFamily` returns them.
   rpc ListImageFamilies(ListImageFamiliesRequest) returns (ListImageFamiliesResponse) {
     option (google.api.http) = {get: "/v1beta1/imageFamilies"};
   }
@@ -132,6 +134,252 @@ message ImageFamily {
   // is made for one purpose, such as the nodes of a Kubernetes cluster, and
   // still launches by name.
   bool listed = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The family's published configuration schema versions, oldest first:
+  // what the `image_config` block of an instance launched from the family's
+  // images may hold, and its launch rules. Each version accepts every block
+  // the one before it accepted; a published version never changes. Empty
+  // for a family without a schema. Returned by `GetImageFamily`, and left
+  // out by `ListImageFamilies`.
+  repeated ConfigSchema config_schemas = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// One version of an image family's configuration schema: the fields of the
+// `image_config` block, and what a launch from an image of the version does
+// with the block and the launch's other fields.
+message ConfigSchema {
+  // The version: 1 for the family's first, then each one the version before
+  // it plus one.
+  int32 version = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The block's top-level fields. The block itself is a JSON object, and a
+  // key no field names is refused.
+  repeated ConfigField fields = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // What a launch from an image of the version does with the block and the
+  // launch's other fields.
+  LaunchRules launch_rules = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The version's JSON Schema (draft 2020-12), derived from it, for editors
+  // and code generators. It checks less than the platform does: not that
+  // the elements of a list differ in their `unique_by` field, not the
+  // block's size, and not whether a referenced resource exists and may be
+  // read.
+  google.protobuf.Struct json_schema = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A named field of the block, or of an object in it.
+//
+// (-- api-linter: core::0123::resource-annotation=disabled
+//     aip.dev/not-precedent: `name` is the field's key in the block, not a
+//     resource name. --)
+message ConfigField {
+  // The field's key in its object: lowerCamelCase, unique among its
+  // siblings.
+  string name = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // What the field is for, for people.
+  string description = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Whether the field must be present.
+  bool required = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The value the image uses when the field is absent; unset when it has
+  // none. The platform never fills it into the block.
+  google.protobuf.Value default_value = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // What the field's value is.
+  ConfigType type = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A field's type, with that type's constraints.
+message ConfigType {
+  // The type: one of these.
+  oneof kind {
+    // A JSON string.
+    StringType string_type = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+    // A JSON number with no fraction, from -(2^53 - 1) to 2^53 - 1.
+    IntegerType integer_type = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+    // `true` or `false`.
+    BooleanType boolean_type = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+    // A JSON array.
+    ListType list_type = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+    // A JSON object whose keys are free.
+    MapType map_type = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+    // A JSON object with the keys its fields name.
+    ObjectType object_type = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+    // The full name of another resource, or for a storage object a bucket's
+    // full name and a key.
+    ReferenceType reference_type = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+    // A JSON string, or `{"secret": "<a secret version's full name>"}` for
+    // a value kept in Secret Manager. The constraints apply to the string.
+    StringType secret_or_string_type = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  }
+}
+
+// A string's constraints. Each one that is set applies.
+message StringType {
+  // A format a string can be required to have.
+  enum Format {
+    // No format.
+    FORMAT_UNSPECIFIED = 0;
+
+    // An environment variable's name: a letter or `_`, then letters, digits
+    // and `_`.
+    ENV_NAME = 1;
+
+    // An absolute path: `/` and segments, none of them empty, `.` or `..`,
+    // with no trailing `/`.
+    ABSOLUTE_PATH = 2;
+
+    // A file's name: one path segment, not `.` or `..`, with no `/`.
+    FILE_NAME = 3;
+
+    // A container image's reference,
+    // `[registry/]repository[:tag][@sha256:digest]`.
+    OCI_REFERENCE = 4;
+
+    // A user and an optional group, as decimal numbers: `uid[:gid]`.
+    UID_GID = 5;
+
+    // A number and a unit, `ms`, `s`, `m` or `h`, such as `30s`.
+    DURATION = 6;
+  }
+
+  // The most characters the string may have; unset when there is no limit.
+  optional int32 max_length = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The format the string must have.
+  Format format = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // With `ABSOLUTE_PATH` only: paths refused, each with every path under it.
+  // `/` refuses only the root itself.
+  repeated string refused_prefixes = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The values the string may have; empty when it may have any.
+  repeated string enum_values = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// An integer's bounds, both inclusive.
+message IntegerType {
+  // The least value; unset when there is none but the type's.
+  optional int64 minimum = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The greatest value; unset when there is none but the type's.
+  optional int64 maximum = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A boolean, which has no constraints.
+message BooleanType {}
+
+// A list's element type and constraints.
+message ListType {
+  // The type of each element.
+  ConfigType element = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most elements the list may have; unset when there is no limit.
+  optional int32 max_items = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The name of a field of the element objects whose values must differ
+  // between elements, such as `mountPath`; empty when there is none.
+  string unique_field = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A map's key format, value type and size.
+message MapType {
+  // The format every key must have; `FORMAT_UNSPECIFIED` for any key.
+  StringType.Format key_format = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The type of each value.
+  ConfigType value = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most entries the map may have; unset when there is no limit.
+  optional int32 max_entries = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// An object's fields, and the groups of them of which exactly one is
+// present.
+message ObjectType {
+  // Optional fields of the object of which exactly one is present.
+  message ExclusiveGroup {
+    // The group's name: lowerCamelCase, unique in the object.
+    string name = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+    // The names of the group's fields.
+    repeated string fields = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  }
+
+  // The object's fields. A key no field names is refused.
+  repeated ConfigField fields = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The object's groups of fields of which exactly one is present.
+  repeated ExclusiveGroup exclusive_groups = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A reference to another resource. Its syntax is checked when the block is
+// given, and at launch also that the resource may be used.
+message ReferenceType {
+  // What a reference names.
+  enum Kind {
+    // Not set.
+    KIND_UNSPECIFIED = 0;
+
+    // A Secret Manager secret version's full name; `versions/latest` is
+    // allowed.
+    SECRET_VERSION = 1;
+
+    // A volume's full name, in the instance's project and zone.
+    VOLUME = 2;
+
+    // A storage object: `{"bucket": "<a bucket's full name>", "key":
+    // "<the object's key>"}`.
+    STORAGE_OBJECT = 3;
+  }
+
+  // What the reference names.
+  Kind kind = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// For the `image_config` block and each of the launch's other fields that
+// depend on the image: whether a launch from an image of the version
+// refuses, allows or requires it.
+message LaunchRules {
+  // What a launch does with a field.
+  enum Rule {
+    // Not stated: the field is allowed.
+    RULE_UNSPECIFIED = 0;
+
+    // The field may be given.
+    ALLOWED = 1;
+
+    // A launch giving the field is refused.
+    REFUSED = 2;
+
+    // A launch without the field is refused.
+    REQUIRED = 3;
+  }
+
+  // The `image_config` block.
+  Rule image_config = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The key pair.
+  Rule key_pair = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The login user.
+  Rule login_user = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The user data.
+  Rule user_data = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The service account.
+  Rule service_account = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // The request for GetInstanceType.
@@ -185,6 +433,6 @@ message ListImageFamiliesRequest {}
 //     aip.dev/not-precedent: a platform-bounded catalog of a few families. --)
 message ListImageFamiliesResponse {
   // Every image family, those not listed included, in the order the
-  // platform offers them.
+  // platform offers them, each without its `config_schemas`.
   repeated ImageFamily image_families = 1;
 }
