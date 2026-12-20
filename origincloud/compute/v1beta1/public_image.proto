@@ -95,6 +95,13 @@ message PublicImage {
   // any conversion: 64 lowercase hex digits, comparable with the vendor's
   // `SHA256SUMS`. Set with `source_uri`, and empty without it.
   string source_sha256 = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The version of its image family's configuration schema the image
+  // implements: the `image_config` block a launch from it may carry is
+  // checked against this version, not against the family's newest. 0 for an
+  // image without one: an image of no family, or of a family without a
+  // configuration schema.
+  int32 config_schema_version = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // A disk of a public image.
