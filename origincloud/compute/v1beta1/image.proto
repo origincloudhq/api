@@ -30,7 +30,11 @@ service ImageService {
   }
 
   // Creates an image from the project's protected snapshots in the zone.
-  // The snapshots can't be unprotected while the image exists.
+  // The snapshots can't be unprotected while the image exists. An image
+  // with a disk created from a snapshot is returned `PENDING`, while
+  // storage checks its snapshots once more, and becomes `AVAILABLE`, or
+  // `FAILED` with the reason in `state_reason`; read it with `GetImage`.
+  // One without is `AVAILABLE` at once.
   rpc CreateImage(CreateImageRequest) returns (Image) {
     option (google.api.http) = {
       post: "/v1beta1/{parent=projects/*/zones/*}/images"
@@ -94,6 +98,16 @@ message Image {
     // refused with `FAILED_PRECONDITION`. Instances already launched from it
     // run, stop and start as before. A public image only.
     OBSOLETE = 3;
+    // Created, while storage checks its snapshots once more. A launch from
+    // it is refused with `FAILED_PRECONDITION` until it is `AVAILABLE`,
+    // usually within seconds. Its snapshots can't be unprotected already.
+    PENDING = 4;
+    // A snapshot it is created from can't be cloned from, for example
+    // because it was unprotected before the image was created;
+    // `state_reason` says which and why. A launch from it is refused with
+    // `FAILED_PRECONDITION`. Delete it, which frees its snapshots, and
+    // create it again once they can be cloned from.
+    FAILED = 5;
   }
 
   // The image's resource name.
@@ -145,6 +159,9 @@ message Image {
   // Labels of your own, at most 50. The `origin:name` tag is the name the
   // console shows.
   map<string, string> tags = 11 [(google.api.field_behavior) = OPTIONAL];
+
+  // Why the image is `FAILED`; empty otherwise.
+  string state_reason = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // A disk of an image.
