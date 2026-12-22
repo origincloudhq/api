@@ -41,8 +41,8 @@ service NodePoolService {
   // Creates a node pool in a cluster. Needs `kubernetes.node_pool.create`
   // on the cluster. Its nodes are instances in the cluster's project and
   // count against its compute quotas. The node pool is `PROVISIONING` at
-  // once; the operation is done once it is `RUNNING`, with its nodes
-  // joined, or failed once it is `FAILED`.
+  // once; the operation is done once it is `RUNNING`, with every node
+  // registered in the cluster, or failed once it is `FAILED`.
   rpc CreateNodePool(CreateNodePoolRequest) returns (google.longrunning.Operation) {
     option (google.api.http) = {
       post: "/v1beta1/{parent=projects/*/regions/*/clusters/*}/nodePools"
@@ -58,7 +58,8 @@ service NodePoolService {
   // Changes a node pool's node count, its nodes' labels or its tags. Needs
   // `kubernetes.node_pool.update` on the node pool. The node pool is
   // `UPDATING` while its nodes are added, removed or labelled; the
-  // operation is done once it is `RUNNING` again.
+  // operation is done once it is `RUNNING` again, with every node registered
+  // in the cluster, or failed once it is `FAILED`.
   rpc UpdateNodePool(UpdateNodePoolRequest) returns (google.longrunning.Operation) {
     option (google.api.http) = {
       patch: "/v1beta1/{node_pool.name=projects/*/regions/*/clusters/*/nodePools/*}"
@@ -99,16 +100,19 @@ message NodePool {
   enum State {
     // Not set.
     STATE_UNSPECIFIED = 0;
-    // Its first nodes are being launched.
+    // Its first nodes are being launched, or haven't all registered in the
+    // cluster yet; `state_reason` says how many are missing.
     PROVISIONING = 1;
-    // It has its node count, and its nodes are in the cluster.
+    // It has its node count, and its nodes have registered in the cluster.
     RUNNING = 2;
     // Nodes are being added, removed or labelled; the nodes it keeps go on
-    // running workloads.
+    // running workloads. `state_reason` says how many aren't registered in
+    // the cluster yet.
     UPDATING = 3;
     // Being deleted.
     DELETING = 4;
-    // Its nodes couldn't be launched or removed; `state_reason` says why.
+    // Its nodes couldn't be launched or removed, or 3 in a row didn't join
+    // the cluster within 20 minutes of their launch; `state_reason` says why.
     // It can be deleted again.
     FAILED = 5;
   }
@@ -184,7 +188,9 @@ message NodePool {
   // Where the node pool is in its lifecycle.
   State state = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-  // Why the node pool is `FAILED`; empty otherwise.
+  // Why the node pool is `FAILED`. While it is `PROVISIONING` or `UPDATING`,
+  // how many of its nodes aren't registered in the cluster yet, when any
+  // aren't. Empty otherwise.
   string state_reason = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // Labels of your own, at most 50. The `origin:name` tag is the name the
