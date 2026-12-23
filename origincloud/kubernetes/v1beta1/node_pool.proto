@@ -55,11 +55,20 @@ service NodePoolService {
     };
   }
 
-  // Changes a node pool's node count, its nodes' labels or its tags. Needs
-  // `kubernetes.node_pool.update` on the node pool. The node pool is
-  // `UPDATING` while its nodes are added, removed or labelled; the
-  // operation is done once it is `RUNNING` again, with every node registered
-  // in the cluster, or failed once it is `FAILED`.
+  // Changes a node pool's Kubernetes version, its node count, its nodes'
+  // labels or its tags. Needs `kubernetes.node_pool.update` on the node pool.
+  // The node pool is `UPDATING` while its nodes are added, removed, labelled
+  // or upgraded; the operation is done once it is `RUNNING` again, with every
+  // node registered in the cluster, or failed once it is `FAILED`.
+  //
+  // A new `kubernetes_version` upgrades the nodes one by one: a node of the
+  // new version is launched beyond the node count, and once it is ready in
+  // the cluster, one old node is drained and its instance deleted. When a
+  // drain takes longer than 15 minutes, a new node isn't ready in time or
+  // can't be launched, the upgrade pauses: the operation fails with
+  // `FAILED_PRECONDITION`, the node pool stays `UPDATING`, `state_reason`
+  // says what holds it up, and no further node is replaced. It goes on by
+  // itself once the cause is resolved. An upgrade can't be undone.
   rpc UpdateNodePool(UpdateNodePoolRequest) returns (google.longrunning.Operation) {
     option (google.api.http) = {
       patch: "/v1beta1/{node_pool.name=projects/*/regions/*/clusters/*/nodePools/*}"
@@ -105,9 +114,10 @@ message NodePool {
     PROVISIONING = 1;
     // It has its node count, and its nodes have registered in the cluster.
     RUNNING = 2;
-    // Nodes are being added, removed or labelled; the nodes it keeps go on
-    // running workloads. `state_reason` says how many aren't registered in
-    // the cluster yet.
+    // Nodes are being added, removed, labelled or upgraded; the nodes it
+    // keeps go on running workloads. `state_reason` says how many aren't
+    // registered in the cluster yet, how far an upgrade is, or why it is
+    // paused.
     UPDATING = 3;
     // Being deleted.
     DELETING = 4;
@@ -190,7 +200,8 @@ message NodePool {
 
   // Why the node pool is `FAILED`. While it is `PROVISIONING` or `UPDATING`,
   // how many of its nodes aren't registered in the cluster yet, when any
-  // aren't. Empty otherwise.
+  // aren't, and during an upgrade how many run the new version, or the node
+  // and the cause that pause it. Empty otherwise.
   string state_reason = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // Labels of your own, at most 50. The `origin:name` tag is the name the
@@ -215,10 +226,13 @@ message NodePool {
   // supports; a create with another is refused with `BAD_REQUEST`, and one
   // that is newer than the cluster's, or more than one minor version older,
   // with `FAILED_PRECONDITION`.
-  string kubernetes_version = 15 [
-    (google.api.field_behavior) = OPTIONAL,
-    (google.api.field_behavior) = IMMUTABLE
-  ];
+  //
+  // An update to a newer one upgrades the nodes one by one, by one minor
+  // version at a time and up to the cluster's; an older one, one newer than
+  // the cluster's and one that skips a minor version are refused with
+  // `FAILED_PRECONDITION`. While the nodes are upgraded, this is the version
+  // they are upgraded to.
+  string kubernetes_version = 15 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // A Kubernetes taint on a node: a workload is scheduled on the node, or
@@ -308,8 +322,9 @@ message UpdateNodePoolRequest {
   // The node pool, by its name, with the fields to change.
   NodePool node_pool = 1 [(google.api.field_behavior) = REQUIRED];
 
-  // The fields to change: any of `node_count`, `node_labels` and `tags`.
-  // `*` is all three.
+  // The fields to change: any of `kubernetes_version`, `node_count`,
+  // `node_labels` and `tags`. `*` is all four, but leaves the version as it
+  // is when `node_pool` has none.
   google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = REQUIRED];
 
   // A UUID; a repeat with the same id returns the first request's
