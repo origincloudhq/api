@@ -210,8 +210,9 @@ message Cluster {
   google.protobuf.Timestamp create_time = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // The principal that created the cluster, by its full name on iam:
-  // `//iam.origincloudapis.eu/users/{user}`, or
-  // `//iam.origincloudapis.eu/organizations/{organization}/serviceAccounts/{service_account}`.
+  // `//iam.origincloudapis.eu/users/{user}`,
+  // `//iam.origincloudapis.eu/organizations/{organization}/serviceAccounts/{service_account}`, or
+  // `//iam.origincloudapis.eu/projects/{project}/serviceAccounts/{service_account}`.
   string creator = 8 [
     (google.api.field_behavior) = OUTPUT_ONLY,
     (google.api.resource_reference).type = "*"
