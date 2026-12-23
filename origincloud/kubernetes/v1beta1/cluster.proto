@@ -20,8 +20,8 @@ import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 import "origincloud/longrunning/v1beta1/operations.proto";
 
-// Kubernetes clusters: creating, reading, listing, tagging and deleting
-// them.
+// Kubernetes clusters: creating, reading, listing, tagging, upgrading and
+// deleting them.
 service ClusterService {
   option (google.api.default_host) = "kubernetes.origincloudapis.eu";
 
@@ -54,10 +54,20 @@ service ClusterService {
     };
   }
 
-  // Changes a cluster's tags, its endpoint allow-list, or both. Needs
-  // `kubernetes.cluster.update` on the cluster. The cluster answers with
-  // the change at once. A `DELETING` cluster changes no more, and a
-  // `FAILED` one keeps its endpoint allow-list.
+  // Changes a cluster's tags, its endpoint allow-list, its Kubernetes
+  // version, or any of them together. Needs `kubernetes.cluster.update` on
+  // the cluster. The cluster answers with the change at once. A `DELETING`
+  // cluster changes no more, and a `FAILED` one keeps its endpoint
+  // allow-list.
+  //
+  // A new `kubernetes_version` upgrades the control plane: the cluster is
+  // `UPDATING`, its API answering, until all of the control plane runs the
+  // new version, then `RUNNING`. An upgrade goes to the next minor version
+  // only, and can't be undone. It is refused with `FAILED_PRECONDITION` for
+  // a version that skips a minor version or is older than the cluster's,
+  // for a cluster that isn't `RUNNING`, and while a node pool runs a version
+  // older than the cluster's: upgrade the control plane first, then each
+  // node pool, before the next upgrade. The nodes keep their version.
   rpc UpdateCluster(UpdateClusterRequest) returns (Cluster) {
     option (google.api.http) = {
       patch: "/v1beta1/{cluster.name=projects/*/regions/*/clusters/*}"
@@ -153,10 +163,11 @@ message Cluster {
     PROVISIONING = 1;
     // Its API answers at `endpoint`.
     RUNNING = 2;
-    // A change to its control plane is under way, such as a new
-    // `endpoint_allow_list` being applied to its endpoint; its API keeps
-    // answering. If the change was refused, `state_reason` says why while
-    // it is tried again.
+    // A change to its control plane is under way: an upgrade to a new
+    // `kubernetes_version`, a new `endpoint_allow_list` being applied to
+    // its endpoint, or both; its API keeps answering. If the change was
+    // refused, or an upgrade takes long, `state_reason` says why while it
+    // is tried again.
     UPDATING = 3;
     // Being deleted: its node pools first, then its control plane.
     // `state_reason` says how far that has got, such as `deleting 2 node
@@ -172,18 +183,18 @@ message Cluster {
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
 
   // The Kubernetes minor version the control plane runs, `{major}.{minor}`
-  // such as `1.31`. It must be one the region supports; a create with another
-  // is refused with `BAD_REQUEST`.
-  string kubernetes_version = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.field_behavior) = IMMUTABLE
-  ];
+  // such as `1.31`. It must be one the region supports; another is refused
+  // with `BAD_REQUEST`. An update to the next minor version upgrades the
+  // control plane: this is the new version at once, and while the cluster
+  // is `UPDATING` its API may still serve the one before. The version the
+  // cluster has already changes nothing.
+  string kubernetes_version = 2 [(google.api.field_behavior) = REQUIRED];
 
   // Where the cluster is in its lifecycle.
   State state = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // Why the cluster is `FAILED`, why the change an `UPDATING` cluster is
-  // making was refused, or how far a `DELETING` cluster's delete has got;
+  // making was refused or takes long, or how far a `DELETING` cluster's delete has got;
   // empty otherwise.
   string state_reason = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 
@@ -282,8 +293,9 @@ message UpdateClusterRequest {
   // The cluster, by its name, with the fields to change.
   Cluster cluster = 1 [(google.api.field_behavior) = REQUIRED];
 
-  // The fields to change: `tags`, `endpoint_allow_list`, or both; `*` is
-  // both. Each is replaced whole.
+  // The fields to change: any of `tags`, `endpoint_allow_list` and
+  // `kubernetes_version`; `*` is all three, but for an empty
+  // `kubernetes_version`, which it leaves as it is. Each is replaced whole.
   google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = REQUIRED];
 
   // A UUID; a repeat with the same id returns the cluster as the first
