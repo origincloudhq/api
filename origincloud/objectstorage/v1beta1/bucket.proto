@@ -23,7 +23,7 @@ import "google/protobuf/timestamp.proto";
 // Buckets: creating, reading, listing and deleting them, switching
 // whether they accept HMAC keys and whether their objects are public,
 // configuring their static website, and reading and setting their
-// versioning.
+// versioning and the default retention of those with object lock.
 service ObjectStorageService {
   option (google.api.default_host) = "objectstorage.origincloudapis.eu";
 
@@ -189,6 +189,52 @@ service ObjectStorageService {
     };
     option (google.api.method_signature) = "name,status";
   }
+
+  // Returns the default retention of a bucket with object lock, read from
+  // the bucket's storage at the time of the call. `mode` is
+  // `MODE_UNSPECIFIED` and `days` and `years` are unset when it has none,
+  // as for a bucket without object lock. Needs
+  // `objectstorage.bucket.get_default_retention` on the bucket. A bucket
+  // that doesn't exist, or was deleted, is refused with `NOT_FOUND`. If the
+  // bucket's storage can't be asked now, the call is refused with
+  // `UNAVAILABLE`, to be retried.
+  rpc GetBucketDefaultRetention(GetBucketDefaultRetentionRequest) returns (BucketDefaultRetention) {
+    option (google.api.http) = {get: "/v1beta1/{name=projects/*/regions/*/buckets/*/defaultRetention}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Sets the default retention of a bucket with object lock, or removes it,
+  // and returns it as it stands after. Give `mode` and one of `days` and
+  // `years` to set it, or none of the three to remove it. It replaces the
+  // one the bucket had. Setting what the bucket has already succeeds and
+  // changes nothing.
+  //
+  // A default retention applies to the object versions written after it was
+  // set. Versions written before keep the retention they have, or have
+  // none: changing or removing the default doesn't shorten, extend or lift
+  // it.
+  //
+  // A bucket created without object lock is refused with
+  // `FAILED_PRECONDITION`: object lock can only be enabled when a bucket is
+  // created. So is a bucket the platform blocked for abuse (`blocked`). A
+  // mode without a period, a period without a mode, both `days` and
+  // `years`, and a period below 1 or above the maximum are refused with
+  // `BAD_REQUEST`. A bucket that doesn't exist, or was deleted, is refused
+  // with `NOT_FOUND`. A bucket whose storage is still being set up
+  // (`CREATING`), or whose storage can't be asked now, is refused with
+  // `UNAVAILABLE`, to be retried. Needs
+  // `objectstorage.bucket.set_default_retention` on the bucket, a
+  // permission of its own.
+  //
+  // (-- api-linter: core::0134::synonyms=disabled
+  //     aip.dev/not-precedent: it replaces one state the bucket's storage holds, as S3's PutObjectLockConfiguration does, with a permission of its own; an Update with a field mask would allow a mode without its period. --)
+  rpc SetBucketDefaultRetention(SetBucketDefaultRetentionRequest) returns (BucketDefaultRetention) {
+    option (google.api.http) = {
+      post: "/v1beta1/{name=projects/*/regions/*/buckets/*/defaultRetention}:set"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name,mode,days,years";
+  }
 }
 
 // A bucket: a name in its region's shared namespace, and the objects stored
@@ -336,6 +382,16 @@ message Bucket {
   // Why the bucket is `FAILED`, and what fixes it; empty in any other
   // state.
   string state_reason = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Whether the bucket has object lock, which keeps object versions from
+  // being deleted or overwritten while a retention holds them. Set when the
+  // bucket is created, and never changed after: a bucket without it can't
+  // be given it, nor one with it lose it. A bucket with object lock has
+  // versioning enabled from the start, and it can't be suspended.
+  bool object_lock_enabled = 16 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.field_behavior) = IMMUTABLE
+  ];
 }
 
 // A bucket's versioning: whether overwriting or deleting an object keeps
@@ -377,6 +433,52 @@ message BucketVersioning {
 
   // The bucket's versioning status.
   Status status = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// The default retention of a bucket with object lock: how long an object
+// version written without a retention of its own is kept from being deleted
+// or overwritten. It is held by the bucket's storage. Either `mode` and one
+// of `days` and `years` are set, or the bucket has no default retention and
+// none of them is.
+//
+// Retention holds against requests on the bucket and its objects. It
+// doesn't hold against the end of the organization: deleting it erases its
+// buckets and their objects, retained versions included.
+message BucketDefaultRetention {
+  option (google.api.resource) = {
+    type: "objectstorage.origincloudapis.eu/BucketDefaultRetention"
+    pattern: "projects/{project}/regions/{region}/buckets/{bucket}/defaultRetention"
+    plural: "bucketDefaultRetentions"
+    singular: "bucketDefaultRetention"
+  };
+
+  // How firmly a retention holds, as S3 names it.
+  enum Mode {
+    // Not set: the bucket has no default retention.
+    MODE_UNSPECIFIED = 0;
+    // The version is kept until its retention ends, unless a caller who may
+    // bypass governance retention ends it early.
+    GOVERNANCE = 1;
+    // The version is kept until its retention ends. No S3 request can
+    // shorten or remove the retention, or delete the version before,
+    // whatever role its caller has.
+    COMPLIANCE = 2;
+  }
+
+  // The default retention's resource name,
+  // `projects/{project}/regions/{region}/buckets/{bucket}/defaultRetention`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+
+  // How firmly the retention holds.
+  Mode mode = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // How many days a version is retained from its write; unset when the
+  // period is in years.
+  optional int32 days = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // How many years a version is retained from its write; unset when the
+  // period is in days.
+  optional int32 years = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // The request for GetBucket.
@@ -455,7 +557,8 @@ message CreateBucketRequest {
   // can take it. The name can't be changed.
   string bucket_id = 2 [(google.api.field_behavior) = REQUIRED];
 
-  // The bucket to create: optionally its tags.
+  // The bucket to create: optionally its tags, and `object_lock_enabled` to
+  // create it with object lock, which can't be changed later.
   Bucket bucket = 3 [(google.api.field_behavior) = REQUIRED];
 
   // A UUID; a repeat with the same id within a day returns the bucket the
@@ -469,7 +572,7 @@ message CreateBucketRequest {
 // The request for DeleteBucket.
 //
 // (-- api-linter: core::0135::force-field=disabled
-//     aip.dev/not-precedent: a bucket's only child is its versioning, a singleton its storage holds, which goes with the bucket; nothing is cascaded that a force would confirm. --)
+//     aip.dev/not-precedent: a bucket's only children are its versioning and its default retention, singletons its storage holds, which go with the bucket; nothing is cascaded that a force would confirm. --)
 message DeleteBucketRequest {
   // The bucket to delete.
   string name = 1 [
@@ -574,6 +677,45 @@ message SetBucketVersioningRequest {
   // A UUID; a repeat with the same id within a day returns the versioning
   // as the first request left it instead of setting it again.
   string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// The request for GetBucketDefaultRetention.
+message GetBucketDefaultRetentionRequest {
+  // The default retention to return,
+  // `projects/{project}/regions/{region}/buckets/{bucket}/defaultRetention`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "objectstorage.origincloudapis.eu/BucketDefaultRetention"
+  ];
+}
+
+// The request for SetBucketDefaultRetention.
+message SetBucketDefaultRetentionRequest {
+  // The default retention to set or remove,
+  // `projects/{project}/regions/{region}/buckets/{bucket}/defaultRetention`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "objectstorage.origincloudapis.eu/BucketDefaultRetention"
+  ];
+
+  // How firmly the retention holds. Required with `days` or `years`; unset,
+  // with neither of them, removes the bucket's default retention.
+  BucketDefaultRetention.Mode mode = 2 [(google.api.field_behavior) = OPTIONAL];
+
+  // How many days to retain a version from its write, 1 to 36500. Can't be
+  // set together with `years`.
+  optional int32 days = 3 [(google.api.field_behavior) = OPTIONAL];
+
+  // How many years to retain a version from its write, 1 to 100. Can't be
+  // set together with `days`.
+  optional int32 years = 4 [(google.api.field_behavior) = OPTIONAL];
+
+  // A UUID; a repeat with the same id within a day returns the default
+  // retention as the first request left it instead of setting it again.
+  string request_id = 5 [
     (google.api.field_info).format = UUID4,
     (google.api.field_behavior) = OPTIONAL
   ];
