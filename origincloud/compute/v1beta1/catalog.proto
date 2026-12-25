@@ -132,6 +132,16 @@ message InstanceType {
   // started, at its launch or after a stop, as a decimal string. Unset for a
   // `DEDICATED` type.
   optional string launch_cpu_credits = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most an instance of the type sends, and the most it receives, across
+  // all its network interfaces together, in megabits per second, whether the
+  // traffic stays in its VPC or not. Unset when the type states no limit.
+  optional int32 network_bandwidth_mbit = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The rate an instance of the type can burst to above
+  // `network_bandwidth_mbit`, in megabits per second. Unset when it can't
+  // burst.
+  optional int32 network_burst_bandwidth_mbit = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // A stable name for the current public image of an operating system
