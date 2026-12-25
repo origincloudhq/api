@@ -59,6 +59,23 @@ message InstanceType {
     singular: "instanceType"
   };
 
+  // How a type's vCPUs are allocated.
+  enum CpuAllocationMode {
+    // Not set.
+    CPU_ALLOCATION_MODE_UNSPECIFIED = 0;
+
+    // Every vCPU is the instance's own: it can use all of them fully, all
+    // the time.
+    DEDICATED = 1;
+
+    // The vCPUs are shared: the instance is guaranteed
+    // `baseline_cpu_percent` of each, and can use them fully while it has
+    // CPU credits. One credit is one vCPU used fully for one minute. The
+    // instance earns credits all the time and spends them by using CPU;
+    // without any left it is held to its baseline.
+    BURST = 2;
+  }
+
   // The type's resource name, `instanceTypes/gp1.core.2`.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
 
@@ -68,8 +85,12 @@ message InstanceType {
   // The hardware kind, such as `gp1`.
   string kind = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-  // How its vCPUs are allocated, such as `core`: dedicated and guaranteed.
-  string cpu_allocation_mode = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // How the type's vCPUs are allocated. `DEDICATED`: every vCPU is the
+  // instance's own, to use fully all the time. `BURST`: the instance is
+  // guaranteed `baseline_cpu_percent` of each vCPU, and can use them fully
+  // while it has CPU credits. One credit is one vCPU used fully for one
+  // minute; without any left the instance is held to its baseline.
+  CpuAllocationMode cpu_allocation_mode = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // The vCPUs an instance of the type has.
   int32 vcpu = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -91,6 +112,26 @@ message InstanceType {
   // type listed but not available is no longer offered; instances already
   // of the type keep running.
   bool available = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The share of each vCPU, in percent, that an instance of the type may use
+  // on average: using exactly this much spends CPU credits as fast as it
+  // earns them. Unset for a `DEDICATED` type.
+  optional int32 baseline_cpu_percent = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The CPU credits an instance of the type earns per hour, for all its
+  // vCPUs together, as a decimal string such as `24` or `4.2`. Unset for a
+  // `DEDICATED` type.
+  optional string cpu_credits_per_hour = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most CPU credits an instance of the type can hold, as a decimal
+  // string; at the limit it earns no more until it spends some. Unset for a
+  // `DEDICATED` type.
+  optional string max_cpu_credits = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The CPU credits an instance of the type begins with each time it is
+  // started, at its launch or after a stop, as a decimal string. Unset for a
+  // `DEDICATED` type.
+  optional string launch_cpu_credits = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // A stable name for the current public image of an operating system
