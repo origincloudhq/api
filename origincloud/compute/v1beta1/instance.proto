@@ -94,7 +94,8 @@ service InstanceService {
     };
   }
 
-  // Changes an instance's type, tags or service account. A new
+  // Changes an instance's type, tags, service account, shutdown behavior
+  // or serial console switch. A new
   // `instance_type` needs the
   // instance `STOPPED`, and is refused with `FAILED_PRECONDITION`
   // otherwise; it takes effect at the next start. A larger type is checked
@@ -388,7 +389,8 @@ message Instance {
   ShutdownBehavior shutdown_behavior = 20 [(google.api.field_behavior) = OPTIONAL];
 
   // The instance's version, which changes whenever its state, state
-  // reason, type, tags, service account or shutdown behavior does. Given
+  // reason, type, tags, service account, shutdown behavior or serial
+  // console switch does. Given
   // to UpdateInstance, the update is refused with `CONFLICT` unless the
   // instance is still this version: read it again and retry with the
   // current one. Left empty, the update applies to whatever version the
@@ -421,6 +423,14 @@ message Instance {
   // was checked against: the one the instance's image implements. 0 for an
   // instance launched without a block.
   int32 image_config_schema_version = 24 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Whether interactive access to the instance's serial console is
+  // allowed: a second lock beside the permission to connect, off until it
+  // is switched on for the instance. Interactive access isn't available
+  // yet; until it is, this changes nothing but the instance's record.
+  // Changeable at any time before the instance is terminated, also while
+  // it runs, with no restart. False when left unset at launch.
+  bool serial_console_enabled = 25 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // An instance's boot volume.
@@ -642,7 +652,8 @@ message LaunchInstanceRequest {
   // clear one. `image` or `image_family` replaces both of the version's,
   // `size_gib` and `storage_class` of `boot_volume` each replace the
   // version's own, and `tags`, `network_interfaces` and `local_disks`
-  // replace the version's whole.
+  // replace the version's whole. `serial_console_enabled` is the one field
+  // an override can clear: set to false, it replaces the version's true.
   LaunchTemplateData launch_template_data = 2 [(google.api.field_behavior) = OPTIONAL];
 
   // A UUID; a repeat with the same id returns the first request's
@@ -674,9 +685,10 @@ message UpdateInstanceRequest {
   Instance instance = 1 [(google.api.field_behavior) = REQUIRED];
 
   // The fields to change: any of `instance_type`, `tags`,
-  // `service_account` and `shutdown_behavior`. `*` is all four, so an empty
-  // `service_account` under it removes the instance's, and an unspecified
-  // `shutdown_behavior` is `STOP`.
+  // `service_account`, `shutdown_behavior` and `serial_console_enabled`.
+  // `*` is all five, so an empty `service_account` under it removes the
+  // instance's, an unspecified `shutdown_behavior` is `STOP`, and an unset
+  // `serial_console_enabled` switches it off.
   google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = REQUIRED];
 
   // A UUID; a repeat with the same id returns the first request's

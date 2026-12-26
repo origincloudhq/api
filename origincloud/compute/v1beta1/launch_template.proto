@@ -440,6 +440,13 @@ message LaunchTemplateData {
   // is returned on every read. At most 16 KiB serialized. With a launch
   // template, a launch's own block replaces the version's whole.
   google.protobuf.Struct image_config = 14 [(google.api.field_behavior) = OPTIONAL];
+
+  // Whether interactive access to the instance's serial console is
+  // allowed, as `Instance.serial_console_enabled` describes it.
+  // Interactive access isn't available yet. False when left unset. With a
+  // launch template, a launch that sets it, true or false, replaces the
+  // version's.
+  optional bool serial_console_enabled = 15 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // A disk on the machine an instance runs on.
