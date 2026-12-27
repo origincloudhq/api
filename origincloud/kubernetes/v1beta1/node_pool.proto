@@ -20,8 +20,8 @@ import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 import "origincloud/longrunning/v1beta1/operations.proto";
 
-// A cluster's node pools: creating, reading, listing, resizing, labelling
-// and deleting them.
+// A cluster's node pools: creating, reading, listing, resizing, autoscaling,
+// labelling and deleting them.
 service NodePoolService {
   option (google.api.default_host) = "kubernetes.origincloudapis.eu";
 
@@ -55,8 +55,8 @@ service NodePoolService {
     };
   }
 
-  // Changes a node pool's Kubernetes version, its node count, its nodes'
-  // labels or its tags. Needs `kubernetes.node_pool.update` on the node pool.
+  // Changes a node pool's Kubernetes version, its node count, its
+  // autoscaling, its nodes' labels or its tags. Needs `kubernetes.node_pool.update` on the node pool.
   // The node pool is `UPDATING` while its nodes are added, removed, labelled
   // or upgraded; the operation is done once it is `RUNNING` again, with every
   // node registered in the cluster, or failed once it is `FAILED`.
@@ -65,8 +65,9 @@ service NodePoolService {
   // new one fails, the operation fails with `FAILED_PRECONDITION`. The node
   // pool stays `UPDATING` and keeps its nodes, `state_reason` names the
   // cause, and the launch is tried again after a minute, then after longer
-  // each time, up to 15 minutes. Lower `node_count` to the nodes it has to
-  // stop asking for more.
+  // each time, up to 15 minutes. Lower `node_count`, or the maximum of its
+  // `autoscaling` when that is on, to the nodes it has to stop asking for
+  // more.
   //
   // A new `kubernetes_version` upgrades the nodes one by one: a node of the
   // new version is launched beyond the node count, and once it is ready in
@@ -82,6 +83,33 @@ service NodePoolService {
       body: "node_pool"
     };
     option (google.api.method_signature) = "node_pool,update_mask";
+    option (google.longrunning.operation_info) = {
+      response_type: "NodePool"
+      metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
+    };
+  }
+
+  // Changes the node count of a node pool whose `autoscaling` is on. This is
+  // the cluster autoscaler's method: to change the count yourself, change
+  // the minimum or the maximum with `UpdateNodePool`, or turn autoscaling
+  // off. Needs `kubernetes.node_pool.resize` on the node pool.
+  //
+  // It is refused with `FAILED_PRECONDITION`, and changes nothing, when
+  // autoscaling is off, when the node pool's count isn't
+  // `expected_node_count`, and when `node_count` is outside the minimum and
+  // the maximum. Lowering the count only gives up nodes that aren't
+  // launched yet: a count below the nodes the pool has launched is refused
+  // the same way, so this never removes a node.
+  //
+  // The operation is done once the node pool is `RUNNING` with its new
+  // count, or failed once it is `FAILED`, or with `FAILED_PRECONDITION` when
+  // a node can't be launched, as an update's.
+  rpc ResizeNodePool(ResizeNodePoolRequest) returns (google.longrunning.Operation) {
+    option (google.api.http) = {
+      post: "/v1beta1/{name=projects/*/regions/*/clusters/*/nodePools/*}:resize"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name,node_count,expected_node_count";
     option (google.longrunning.operation_info) = {
       response_type: "NodePool"
       metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
@@ -135,6 +163,15 @@ message NodePool {
     FAILED = 5;
   }
 
+  // The bounds the cluster autoscaler keeps a node pool's node count within.
+  message Autoscaling {
+    // The fewest nodes the pool keeps, 0 or more.
+    int32 min_node_count = 1 [(google.api.field_behavior) = OPTIONAL];
+
+    // The most nodes the pool keeps, at least `min_node_count`.
+    int32 max_node_count = 2 [(google.api.field_behavior) = REQUIRED];
+  }
+
   // The node pool's resource name. Its last segment is the id the platform
   // assigns, `np-{id}`.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
@@ -159,9 +196,14 @@ message NodePool {
     (google.api.resource_reference).type = "compute.origincloudapis.eu/InstanceType"
   ];
 
-  // How many nodes the pool keeps. 0 keeps the pool without nodes.
-  // Lowering it removes nodes; raising it launches more.
-  int32 node_count = 4 [(google.api.field_behavior) = REQUIRED];
+  // How many nodes the pool keeps. 0, or left out, keeps the pool without
+  // nodes. Lowering it removes nodes; raising it launches more.
+  //
+  // While `autoscaling` is on, the count is the autoscaler's. It may be left
+  // out at creation, and one outside the minimum and the maximum is moved to
+  // the nearest of them. An update whose mask names it is refused with
+  // `FAILED_PRECONDITION`; one with the mask `*` leaves it as it is.
+  int32 node_count = 4 [(google.api.field_behavior) = OPTIONAL];
 
   // The subnet the nodes' network interfaces are in, by its full name,
   // `//network.origincloudapis.eu/projects/{project}/zones/{zone}/subnets/{subnet}`:
@@ -243,6 +285,17 @@ message NodePool {
   // `FAILED_PRECONDITION`. While the nodes are upgraded, this is the version
   // they are upgraded to.
   string kubernetes_version = 15 [(google.api.field_behavior) = OPTIONAL];
+
+  // Set, the node pool's `node_count` belongs to the cluster autoscaler,
+  // which keeps it within this minimum and maximum. Left out, autoscaling is
+  // off and the count is yours. A negative value and a minimum above the
+  // maximum are refused with `BAD_REQUEST`.
+  //
+  // Turning it on, or changing the minimum or the maximum, moves a count
+  // outside them to the nearest of them, which launches or removes nodes.
+  // Turning it off, by an update whose mask names `autoscaling` without a
+  // value for it, keeps the count as it is.
+  Autoscaling autoscaling = 16 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // A Kubernetes taint on a node: a workload is scheduled on the node, or
@@ -333,13 +386,40 @@ message UpdateNodePoolRequest {
   NodePool node_pool = 1 [(google.api.field_behavior) = REQUIRED];
 
   // The fields to change: any of `kubernetes_version`, `node_count`,
-  // `node_labels` and `tags`. `*` is all four, but leaves the version as it
-  // is when `node_pool` has none.
+  // `autoscaling`, `node_labels` and `tags`. `*` is all five, but leaves the
+  // version and the autoscaling as they are when `node_pool` has none, and
+  // the node count while autoscaling is on. To turn autoscaling off, name
+  // `autoscaling` and leave it out of `node_pool`.
   google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = REQUIRED];
 
   // A UUID; a repeat with the same id returns the first request's
   // operation instead of changing the node pool again.
   string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// The request for ResizeNodePool.
+message ResizeNodePoolRequest {
+  // The node pool to resize.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "kubernetes.origincloudapis.eu/NodePool"
+  ];
+
+  // The node count to give the pool, within its autoscaling's minimum and
+  // maximum.
+  int32 node_count = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // The node count the pool has now, as you last read it. If it has another,
+  // someone else changed it: the request is refused with
+  // `FAILED_PRECONDITION`. Read the node pool again and decide anew.
+  int32 expected_node_count = 3 [(google.api.field_behavior) = REQUIRED];
+
+  // A UUID; a repeat with the same id returns the first request's
+  // operation instead of resizing the node pool again.
+  string request_id = 4 [
     (google.api.field_info).format = UUID4,
     (google.api.field_behavior) = OPTIONAL
   ];
