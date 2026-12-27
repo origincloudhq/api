@@ -16,6 +16,7 @@ import "google/api/field_behavior.proto";
 import "google/api/field_info.proto";
 import "google/api/resource.proto";
 import "google/longrunning/operations.proto";
+import "google/protobuf/duration.proto";
 import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 import "origincloud/longrunning/v1beta1/operations.proto";
@@ -163,13 +164,25 @@ message NodePool {
     FAILED = 5;
   }
 
-  // The bounds the cluster autoscaler keeps a node pool's node count within.
+  // The bounds the cluster autoscaler keeps a node pool's node count within,
+  // and when it removes a node.
   message Autoscaling {
     // The fewest nodes the pool keeps, 0 or more.
     int32 min_node_count = 1 [(google.api.field_behavior) = OPTIONAL];
 
     // The most nodes the pool keeps, at least `min_node_count`.
     int32 max_node_count = 2 [(google.api.field_behavior) = REQUIRED];
+
+    // How long a node must be unneeded before the autoscaler removes it, in
+    // whole seconds from 1 minute to 24 hours. 10 minutes when not set.
+    // Another value is refused with `BAD_REQUEST`.
+    google.protobuf.Duration scale_down_unneeded_duration = 3 [(google.api.field_behavior) = OPTIONAL];
+
+    // How little a node must be used to count as unneeded, in percent of its
+    // allocatable CPU and memory, 1 to 100: the Pods on it request less than
+    // this of each. 50 when not set. Another value is refused with
+    // `BAD_REQUEST`.
+    optional int32 scale_down_utilization_threshold_percent = 4 [(google.api.field_behavior) = OPTIONAL];
   }
 
   // The node pool's resource name. Its last segment is the id the platform
@@ -295,6 +308,10 @@ message NodePool {
   // outside them to the nearest of them, which launches or removes nodes.
   // Turning it off, by an update whose mask names `autoscaling` without a
   // value for it, keeps the count as it is.
+  //
+  // An update replaces it whole: name every value you want to keep, as one
+  // left out goes back to its default. Changing only when a node is removed
+  // changes no node by itself.
   Autoscaling autoscaling = 16 [(google.api.field_behavior) = OPTIONAL];
 }
 
