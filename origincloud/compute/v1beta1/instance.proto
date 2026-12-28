@@ -176,6 +176,35 @@ service InstanceService {
     option (google.api.method_signature) = "name";
   }
 
+  // Returns a piece of what an instance's guest wrote to its first serial
+  // port, `ttyS0`: the boot loader's, the kernel's and cloud-init's output,
+  // and anything else the guest prints there. It is recorded whether or not
+  // anyone reads it, from the moment the instance starts.
+  //
+  // Each start of the instance begins a new recording, and so does a move
+  // to another host. A reboot from inside the guest doesn't. The current
+  // recording is kept while the instance runs, and the one before it for 24
+  // hours after it ended; the last 768 KiB to 1 MiB of each are kept, older
+  // output drops out. A stopped instance's last recording stays readable
+  // for 24 hours. A terminated instance's output can't be read.
+  //
+  // To follow the output, ask again with `offset` set to the answer's
+  // `next_offset` and the same `recording`. Once the recording has an
+  // `end_time` and nothing is left to read, ask without a recording to see
+  // the next one.
+  //
+  // What a guest prints is the guest's: it can hold passwords and keys, and
+  // terminal control sequences. Needs `compute.instance.get_serial_output`
+  // on the instance, which no viewer role holds. At most 60 requests a
+  // minute per instance; more are refused with `RESOURCE_EXHAUSTED`, HTTP
+  // 429 and the reason `RATE_LIMITED`, saying how long to wait. If the
+  // instance's host doesn't answer, the call fails with
+  // `SERVICE_UNAVAILABLE`, retryable, never with empty contents.
+  rpc GetInstanceSerialOutput(GetInstanceSerialOutputRequest) returns (InstanceSerialOutput) {
+    option (google.api.http) = {get: "/v1beta1/{name=projects/*/zones/*/instances/*/serialOutput}"};
+    option (google.api.method_signature) = "name";
+  }
+
   // Replaces an instance's user data, or removes it when `user_data` is
   // empty. Only a `STOPPED` instance's user data changes; any other state
   // is refused with `FAILED_PRECONDITION`. The guest is served the new
@@ -781,6 +810,89 @@ message GetInstanceUserDataRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "compute.origincloudapis.eu/InstanceUserData"
   ];
+}
+
+// A piece of an instance's serial output: bytes of one recording, from
+// `start_offset` up to `next_offset`.
+message InstanceSerialOutput {
+  option (google.api.resource) = {
+    type: "compute.origincloudapis.eu/InstanceSerialOutput"
+    pattern: "projects/{project}/zones/{zone}/instances/{instance}/serialOutput"
+    plural: "instanceSerialOutputs"
+    singular: "instanceSerialOutput"
+  };
+
+  // The serial output's resource name,
+  // `projects/{project}/zones/{zone}/instances/{instance}/serialOutput`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+
+  // The bytes the guest wrote, as it wrote them: not necessarily UTF-8, and
+  // possibly with terminal control sequences. Empty when nothing more has
+  // been written since `offset`.
+  bytes contents = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The recording the contents are from, an opaque identifier such as
+  // `sr-1a2b3c4d5e6f`.
+  string recording = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Where the contents begin, counted in bytes from the start of the
+  // recording.
+  int64 start_offset = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Where the contents end: the `offset` to ask for next to go on reading.
+  int64 next_offset = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Whether output between the requested `offset` and `start_offset` is
+  // gone: it dropped out of what is kept before it was read.
+  bool truncated = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // When the recording began: when the instance started, or arrived on its
+  // current host.
+  google.protobuf.Timestamp start_time = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // When the recording ended; not set while the instance runs on it.
+  google.protobuf.Timestamp end_time = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The instance's recording before this one, while it may still be kept;
+  // empty otherwise. After a long stop it can be named although it is gone,
+  // and reading it is then refused with `NOT_FOUND`.
+  string previous_recording = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// The request for GetInstanceSerialOutput.
+message GetInstanceSerialOutputRequest {
+  // The serial output to read,
+  // `projects/{project}/zones/{zone}/instances/{instance}/serialOutput`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "compute.origincloudapis.eu/InstanceSerialOutput"
+  ];
+
+  // The recording to read, as an earlier answer's `recording` or
+  // `previous_recording` named it. Empty: the current recording, or the
+  // last one if the instance doesn't run. A recording that is no longer
+  // kept is refused with `NOT_FOUND`.
+  //
+  // (-- api-linter: core::0131::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: the output is a byte stream read in pieces, by recording and offset. --)
+  string recording = 2 [(google.api.field_behavior) = OPTIONAL];
+
+  // Where to start reading, in bytes from the start of the recording, as an
+  // earlier answer's `next_offset` gave it. Not set: the recording's last
+  // `max_bytes`. An offset whose output is no longer kept starts at the
+  // oldest kept byte instead, and the answer is `truncated`; one after the
+  // recording's end is refused with `INVALID_ARGUMENT`, naming `offset`.
+  //
+  // (-- api-linter: core::0131::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: the output is a byte stream read in pieces, by recording and offset. --)
+  optional int64 offset = 3 [(google.api.field_behavior) = OPTIONAL];
+
+  // The most bytes to return, at most 262144; 65536 when not set. Larger is
+  // refused with `INVALID_ARGUMENT`, naming `maxBytes`.
+  //
+  // (-- api-linter: core::0131::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: the output is a byte stream read in pieces, by recording and offset. --)
+  int32 max_bytes = 4 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // The request for SetInstanceUserData.
