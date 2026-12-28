@@ -431,6 +431,16 @@ message Instance {
   // Changeable at any time before the instance is terminated, also while
   // it runs, with no restart. False when left unset at launch.
   bool serial_console_enabled = 25 [(google.api.field_behavior) = OPTIONAL];
+
+  // The full name of the resource an Origin Cloud service runs the instance
+  // for, such as the database it is a server of,
+  // `//database.origincloudapis.eu/projects/{project}/regions/{region}/databases/{database}`.
+  // Empty for every instance a service doesn't run. Set by LaunchInstance,
+  // and never changed.
+  string owner = 26 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "*"
+  ];
 }
 
 // An instance's boot volume.
@@ -675,6 +685,15 @@ message LaunchInstanceRequest {
   string launch_template = 4 [
     (google.api.field_behavior) = OPTIONAL,
     (google.api.resource_reference).type = "compute.origincloudapis.eu/LaunchTemplate"
+  ];
+
+  // The full name of the resource the instance is launched for, in the
+  // instance's region. Only an Origin Cloud service sets it, for a resource
+  // of its own such as a database; from anyone else it is refused with
+  // `INVALID_ARGUMENT`. The instance shows it as its `owner`.
+  string owner = 5 [
+    (google.api.field_behavior) = OPTIONAL,
+    (google.api.resource_reference).type = "*"
   ];
 }
 
