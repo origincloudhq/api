@@ -40,6 +40,19 @@ message OrganizationQuota {
   // The most DNS record sets, summed over every hosted zone.
   int64 max_record_sets = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
 
+  // The most managed databases, in every state until they are gone.
+  // Checked for each region on its own.
+  int64 max_databases = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most vCPUs of managed databases, summed over all their nodes: a
+  // database with a standby counts twice. Checked for each region on its own.
+  int64 max_database_vcpu = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most GiB of managed databases' storage, summed over all their nodes:
+  // a database with a standby counts twice. Checked for each region on its
+  // own.
+  int64 max_database_storage_gib = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+
   // How much of each limit the organization's projects use together.
   QuotaUsage usage = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
@@ -86,13 +99,28 @@ message ProjectQuota {
   // means no budget.
   optional int64 max_record_sets = 9 [(google.api.field_behavior) = OPTIONAL];
 
+  // The most managed databases, in every state until they are gone; unset
+  // means no budget. Checked for each region on its own.
+  optional int64 max_databases = 10 [(google.api.field_behavior) = OPTIONAL];
+
+  // The most vCPUs of managed databases, summed over all their nodes: a
+  // database with a standby counts twice; unset means no budget. Checked for
+  // each region on its own.
+  optional int64 max_database_vcpu = 11 [(google.api.field_behavior) = OPTIONAL];
+
+  // The most GiB of managed databases' storage, summed over all their nodes:
+  // a database with a standby counts twice; unset means no budget. Checked
+  // for each region on its own.
+  optional int64 max_database_storage_gib = 12 [(google.api.field_behavior) = OPTIONAL];
+
   // How much of each budget the project uses.
   QuotaUsage usage = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // How many of each kind of resource are held. Counted continuously, so a
 // resource just created or deleted can take up to half a minute to show;
-// a limit is enforced on the exact count.
+// a limit is enforced on the exact count. Managed databases aren't counted
+// here yet: a create past one of their limits is refused naming the usage.
 message QuotaUsage {
   // Instances that aren't terminated.
   int64 instances = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
