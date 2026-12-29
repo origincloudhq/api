@@ -5,13 +5,17 @@ package origincloud.compute.v1beta1;
 import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
+import "google/api/field_info.proto";
 import "google/api/resource.proto";
+import "google/longrunning/operations.proto";
 import "google/protobuf/timestamp.proto";
+import "origincloud/longrunning/v1beta1/operations.proto";
 
 // Network interface attachments: which network interfaces of the network
-// service an instance has, and the place each one takes on the instance. An
-// instance gets its attachment when it is launched and keeps it until it is
-// terminated, also while it is stopped.
+// service an instance has, and the place each one takes on the instance.
+// Creating one attaches an existing interface, deleting it detaches the
+// interface. An instance gets its primary interface's attachment when it is
+// launched and keeps it until it is terminated, also while it is stopped.
 service NetworkInterfaceAttachmentService {
   option (google.api.default_host) = "compute.origincloudapis.eu";
 
@@ -28,6 +32,40 @@ service NetworkInterfaceAttachmentService {
   rpc ListNetworkInterfaceAttachments(ListNetworkInterfaceAttachmentsRequest) returns (ListNetworkInterfaceAttachmentsResponse) {
     option (google.api.http) = {get: "/v1beta1/{parent=projects/*/zones/*/instances/*}/networkInterfaceAttachments"};
     option (google.api.method_signature) = "parent";
+  }
+
+  // Attaches an `AVAILABLE` network interface to a `STOPPED` instance in the
+  // same project and zone. The operation is done once the interface is
+  // reserved for the instance, which has it from its next start on. It needs
+  // `compute.instance.attach_network_interface` on the instance and
+  // `network.interface.attach` on the interface.
+  //
+  // An instance has at most one network interface today, the primary one it
+  // was launched with, so attaching another is refused.
+  rpc CreateNetworkInterfaceAttachment(CreateNetworkInterfaceAttachmentRequest) returns (google.longrunning.Operation) {
+    option (google.api.http) = {
+      post: "/v1beta1/{parent=projects/*/zones/*/instances/*}/networkInterfaceAttachments"
+      body: "network_interface_attachment"
+    };
+    option (google.api.method_signature) = "parent,network_interface_attachment";
+    option (google.longrunning.operation_info) = {
+      response_type: "NetworkInterfaceAttachment"
+      metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
+    };
+  }
+
+  // Detaches a network interface from a `STOPPED` instance; the interface is
+  // kept and is `AVAILABLE` again. The primary interface can't be detached:
+  // it goes with the instance. Deleting an attachment that is
+  // `RELEASE_ABANDONED` tries the release again. The operation is done once
+  // the interface is released.
+  rpc DeleteNetworkInterfaceAttachment(DeleteNetworkInterfaceAttachmentRequest) returns (google.longrunning.Operation) {
+    option (google.api.http) = {delete: "/v1beta1/{name=projects/*/zones/*/instances/*/networkInterfaceAttachments/*}"};
+    option (google.api.method_signature) = "name";
+    option (google.longrunning.operation_info) = {
+      response_type: "google.protobuf.Empty"
+      metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
+    };
   }
 }
 
@@ -52,8 +90,8 @@ message NetworkInterfaceAttachment {
     // The interface is the instance's, also while the instance is stopped.
     // It carries traffic while the instance runs.
     ATTACHED = 3;
-    // The instance is being terminated, and the interface is about to be
-    // released.
+    // The interface is being detached, or the instance terminated, and the
+    // interface is about to be released.
     DETACHING = 4;
     // The interface is being released.
     RELEASING = 5;
@@ -77,7 +115,8 @@ message NetworkInterfaceAttachment {
   ];
 
   // The interface's place on the instance, unique there. 0 is the primary
-  // interface, which the instance was launched with.
+  // interface, which the instance was launched with, and can't be given to
+  // another one. The lowest free one when left out.
   optional int32 device_index = 3 [
     (google.api.field_behavior) = IMMUTABLE,
     (google.api.field_behavior) = OPTIONAL
@@ -98,7 +137,7 @@ message NetworkInterfaceAttachment {
   google.protobuf.Timestamp create_time = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
 
   // The principal that created the attachment, by its full name on iam: the
-  // one that launched the instance.
+  // one that attached the interface, or launched the instance with it.
   // `//iam.origincloudapis.eu/users/{user}`,
   // `//iam.origincloudapis.eu/organizations/{organization}/serviceAccounts/{service_account}`,
   // `//iam.origincloudapis.eu/projects/{project}/serviceAccounts/{service_account}`,
@@ -143,4 +182,41 @@ message ListNetworkInterfaceAttachmentsResponse {
 
   // The token for the next page; empty on the last one.
   string next_page_token = 2;
+}
+
+// The request for CreateNetworkInterfaceAttachment.
+message CreateNetworkInterfaceAttachmentRequest {
+  // The instance to attach the interface to,
+  // `projects/{project}/zones/{zone}/instances/{instance}`.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "compute.origincloudapis.eu/NetworkInterfaceAttachment"
+  ];
+
+  // The attachment to create: its network interface, and optionally its
+  // device index. One with any other field set is refused.
+  NetworkInterfaceAttachment network_interface_attachment = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // A UUID; a repeat with the same id returns the first request's
+  // operation instead of attaching again.
+  string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// The request for DeleteNetworkInterfaceAttachment.
+message DeleteNetworkInterfaceAttachmentRequest {
+  // The attachment to delete, detaching its interface.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "compute.origincloudapis.eu/NetworkInterfaceAttachment"
+  ];
+
+  // A UUID; a repeat with the same id returns the first request's
+  // operation.
+  string request_id = 2 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
 }
