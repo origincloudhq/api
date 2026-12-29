@@ -1,0 +1,109 @@
+syntax = "proto3";
+
+package origincloud.iam.v1beta1;
+
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+
+// The condition keys: the facts about a call that a condition on a role
+// binding can compare, such as the instance a network interface is attached
+// to. Reading them needs no permission.
+service ConditionKeyService {
+  option (google.api.default_host) = "iam.origincloudapis.eu";
+
+  // Returns a condition key.
+  rpc GetConditionKey(GetConditionKeyRequest) returns (ConditionKey) {
+    option (google.api.http) = {get: "/v1beta1/{name=conditionKeys/*}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Lists every condition key.
+  rpc ListConditionKeys(ListConditionKeysRequest) returns (ListConditionKeysResponse) {
+    option (google.api.http) = {get: "/v1beta1/conditionKeys"};
+  }
+}
+
+// A fact about a call that a condition on a role binding can compare. A call
+// has at most one value for a key. The `condition_keys` of a permission are
+// those that calls needing it have a value for.
+message ConditionKey {
+  option (google.api.resource) = {
+    type: "iam.origincloudapis.eu/ConditionKey"
+    pattern: "conditionKeys/{condition_key}"
+    plural: "conditionKeys"
+    singular: "conditionKey"
+  };
+
+  // What a key's value is.
+  enum ValueType {
+    // Not set.
+    VALUE_TYPE_UNSPECIFIED = 0;
+    // The full name of a resource, of one of the key's `patterns`.
+    RESOURCE_NAME = 1;
+    // A time, in RFC 3339.
+    TIME = 2;
+  }
+
+  // How a key's value is compared with the values a condition lists.
+  enum Operator {
+    // Not set.
+    OPERATOR_UNSPECIFIED = 0;
+    // The value is one of those listed.
+    EQUALS = 1;
+    // The value is a resource in one of the projects listed.
+    UNDER = 2;
+    // The value is earlier than the time listed.
+    BEFORE = 3;
+    // The value is the time listed or later.
+    AFTER = 4;
+  }
+
+  // The key's resource name, `conditionKeys/{condition_key}`, such as
+  // `conditionKeys/compute.instance`. What follows `conditionKeys/` is the
+  // key as `Permission.condition_keys` and `TestIamPermissionsRequest.context`
+  // write it.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+
+  // What the key's value is.
+  ValueType value_type = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The forms the full name can have that is the value of a `RESOURCE_NAME`
+  // key, with a placeholder in braces for each id. They are all of one type
+  // of resource, which never changes. Empty for any other value type.
+  repeated string patterns = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The operators that can compare the key.
+  repeated Operator operators = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // What the value says of a call, and when a call has none.
+  string description = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// The request for GetConditionKey.
+message GetConditionKeyRequest {
+  // The condition key to return, `conditionKeys/{condition_key}`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "iam.origincloudapis.eu/ConditionKey"
+  ];
+}
+
+// The request for ListConditionKeys. The list is bounded, so it comes in one
+// page.
+//
+// (-- api-linter: core::0158::request-page-size-field=disabled
+//     aip.dev/not-precedent: a platform-bounded catalog. --)
+// (-- api-linter: core::0158::request-page-token-field=disabled
+//     aip.dev/not-precedent: a platform-bounded catalog. --)
+message ListConditionKeysRequest {}
+
+// The response for ListConditionKeys.
+//
+// (-- api-linter: core::0158::response-next-page-token-field=disabled
+//     aip.dev/not-precedent: a platform-bounded catalog. --)
+message ListConditionKeysResponse {
+  // Every condition key.
+  repeated ConditionKey condition_keys = 1;
+}
