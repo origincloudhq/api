@@ -96,6 +96,28 @@ message NetworkInterface {
     ATTACHED = 2;
   }
 
+  // Where the attachment that holds the interface is, as the compute
+  // service's `NetworkInterfaceAttachment` has it in its `state`.
+  enum AttachmentState {
+    // Not set: the interface has no attachment, or its state isn't known
+    // here for a moment.
+    ATTACHMENT_STATE_UNSPECIFIED = 0;
+    // The attachment is `CREATING`.
+    ATTACHMENT_CREATING = 1;
+    // The attachment is `ATTACHING`.
+    ATTACHMENT_ATTACHING = 2;
+    // The attachment is `ATTACHED`.
+    ATTACHMENT_ATTACHED = 3;
+    // The attachment is `DETACHING`.
+    ATTACHMENT_DETACHING = 4;
+    // The attachment is `RELEASING`.
+    ATTACHMENT_RELEASING = 5;
+    // The attachment is `RELEASE_ABANDONED`: the interface may stay held.
+    ATTACHMENT_RELEASE_ABANDONED = 6;
+    // The attachment is `FAILED`.
+    ATTACHMENT_FAILED = 7;
+  }
+
   // The interface's resource name.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
 
@@ -168,6 +190,16 @@ message NetworkInterface {
   // Labels of your own, at most 50. The `origin:name` tag is the name the
   // console shows.
   map<string, string> tags = 12 [(google.api.field_behavior) = OPTIONAL];
+
+  // The full name of the network interface attachment that holds the
+  // interface, on the compute service; empty while there is none.
+  string attachment = 13 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "compute.origincloudapis.eu/NetworkInterfaceAttachment"
+  ];
+
+  // Where that attachment is; unset while there is none.
+  AttachmentState attachment_state = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // The request for GetNetworkInterface.
