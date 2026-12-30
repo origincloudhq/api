@@ -35,9 +35,9 @@ service TargetGroupService {
 
   // Creates a target group in a VPC of the same project and region.
   // Refused with `INVALID_ARGUMENT` naming the field for a value out of its
-  // range or a missing target selector, and once the project's or organization's `max_target_groups`
-  // quota is used up, 20 by default. The operation is done once the change
-  // is recorded.
+  // range or a missing target selector, and with `RESOURCE_EXHAUSTED` once the
+  // project's or organization's `max_target_groups` quota is used up, 20 by
+  // default. The operation is done once the change is recorded.
   rpc CreateTargetGroup(CreateTargetGroupRequest) returns (google.longrunning.Operation) {
     option (google.api.http) = {
       post: "/v1beta1/{parent=projects/*/regions/*}/targetGroups"
