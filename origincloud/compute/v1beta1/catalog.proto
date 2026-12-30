@@ -144,6 +144,10 @@ message InstanceType {
   // `network_bandwidth_mbit`, in megabits per second. Unset when it can't
   // burst.
   optional int32 network_burst_bandwidth_mbit = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most network interfaces an instance of the type can have, its
+  // primary one included.
+  int32 max_network_interfaces = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // A stable name for the current public image of an operating system
