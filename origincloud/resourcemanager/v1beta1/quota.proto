@@ -119,8 +119,7 @@ message ProjectQuota {
 
 // How many of each kind of resource are held. Counted continuously, so a
 // resource just created or deleted can take up to half a minute to show;
-// a limit is enforced on the exact count. Managed databases aren't counted
-// here yet: a create past one of their limits is refused naming the usage.
+// a limit is enforced on the exact count.
 message QuotaUsage {
   // Instances that aren't terminated.
   int64 instances = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -144,4 +143,19 @@ message QuotaUsage {
   // DNS record sets; unset while they can't be counted, the other figures
   // answered all the same.
   optional int64 record_sets = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Managed databases, in every state until they are gone, summed over every
+  // region; unset while they can't be counted, the other figures answered all
+  // the same.
+  optional int64 databases = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // vCPUs of managed databases, summed over all their nodes in every region:
+  // a database with a standby counts twice; unset while they can't be
+  // counted, the other figures answered all the same.
+  optional int64 database_vcpu = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // GiB of managed databases' storage, summed over all their nodes in every
+  // region: a database with a standby counts twice; unset while it can't be
+  // counted, the other figures answered all the same.
+  optional int64 database_storage_gib = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
