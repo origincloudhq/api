@@ -157,7 +157,9 @@ message NetworkInterface {
     (google.api.field_behavior) = OUTPUT_ONLY
   ];
 
-  // The interface's IPv6 address.
+  // The interface's IPv6 address. Empty for an interface that has IPv4 alone,
+  // which an Origin Cloud service can make. Every interface you create has
+  // one.
   string ipv6_address = 7 [
     (google.api.field_info).format = IPV6,
     (google.api.field_behavior) = OUTPUT_ONLY

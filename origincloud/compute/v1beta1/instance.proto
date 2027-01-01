@@ -514,7 +514,8 @@ message InterfaceAddresses {
     (google.api.field_behavior) = OUTPUT_ONLY
   ];
 
-  // Its IPv6 address.
+  // Its IPv6 address. Empty for an interface that has IPv4 alone, which an
+  // Origin Cloud service can make.
   string ipv6_address = 3 [
     (google.api.field_info).format = IPV6,
     (google.api.field_behavior) = OUTPUT_ONLY
