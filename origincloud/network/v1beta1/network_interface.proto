@@ -64,13 +64,49 @@ service NetworkInterfaceService {
 
   // Deletes a network interface with its security group associations.
   // Refused while it is attached to an instance or a floating IP is
-  // associated with it. The operation is done once the change is
-  // recorded; the network applies it within seconds.
+  // associated with it, and, while `managed_by` is set, until you have
+  // detached it. The operation is done once the change is recorded; the
+  // network applies it within seconds.
   rpc DeleteNetworkInterface(DeleteNetworkInterfaceRequest) returns (google.longrunning.Operation) {
     option (google.api.http) = {delete: "/v1beta1/{name=projects/*/zones/*/networkInterfaces/*}"};
     option (google.api.method_signature) = "name";
     option (google.longrunning.operation_info) = {
       response_type: "google.protobuf.Empty"
+      metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
+    };
+  }
+
+  // Detaches a network interface from its own side. When `managed_by` is
+  // set, it also sets `attachments_blocked`: the Origin Cloud service that
+  // placed the interface can't use it again until you allow attachments with
+  // `AllowNetworkInterfaceAttachments`. That also works while nothing is
+  // attached. An interface of your own that is attached to an instance is
+  // refused with `FAILED_PRECONDITION`. The operation is done once the
+  // change is recorded; the network applies it within seconds.
+  rpc DetachNetworkInterface(DetachNetworkInterfaceRequest) returns (google.longrunning.Operation) {
+    option (google.api.http) = {
+      post: "/v1beta1/{name=projects/*/zones/*/networkInterfaces/*}:detach"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name";
+    option (google.longrunning.operation_info) = {
+      response_type: "NetworkInterface"
+      metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
+    };
+  }
+
+  // Lets the Origin Cloud service that placed a network interface attach it
+  // again, after `DetachNetworkInterface`. It attaches nothing by itself.
+  // Only the interface's owner can: an Origin Cloud service is refused with
+  // `PERMISSION_DENIED`, whatever role it has.
+  rpc AllowNetworkInterfaceAttachments(AllowNetworkInterfaceAttachmentsRequest) returns (google.longrunning.Operation) {
+    option (google.api.http) = {
+      post: "/v1beta1/{name=projects/*/zones/*/networkInterfaces/*}:allowAttachments"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name";
+    option (google.longrunning.operation_info) = {
+      response_type: "NetworkInterface"
       metadata_type: "origincloud.longrunning.v1beta1.OperationMetadata"
     };
   }
@@ -235,6 +271,11 @@ message NetworkInterface {
     (google.api.field_behavior) = OUTPUT_ONLY,
     (google.api.field_behavior) = UNORDERED_LIST
   ];
+
+  // Whether you refuse the service that placed the interface the use of it.
+  // Only ever `true` while `managed_by` is set. `DetachNetworkInterface` sets
+  // it, `AllowNetworkInterfaceAttachments` clears it.
+  bool attachments_blocked = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // The request for GetNetworkInterface.
@@ -323,6 +364,38 @@ message UpdateNetworkInterfaceRequest {
 // The request for DeleteNetworkInterface.
 message DeleteNetworkInterfaceRequest {
   // The network interface to delete.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "network.origincloudapis.eu/NetworkInterface"
+  ];
+
+  // A UUID; a repeat with the same id returns the first request's
+  // operation.
+  string request_id = 2 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// The request for DetachNetworkInterface.
+message DetachNetworkInterfaceRequest {
+  // The network interface to detach.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "network.origincloudapis.eu/NetworkInterface"
+  ];
+
+  // A UUID; a repeat with the same id returns the first request's
+  // operation.
+  string request_id = 2 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// The request for AllowNetworkInterfaceAttachments.
+message AllowNetworkInterfaceAttachmentsRequest {
+  // The network interface whose attachments to allow again.
   string name = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "network.origincloudapis.eu/NetworkInterface"
