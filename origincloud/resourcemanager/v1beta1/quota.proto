@@ -53,7 +53,52 @@ message OrganizationQuota {
   // own.
   int64 max_database_storage_gib = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
 
-  // How much of each limit the organization's projects use together.
+  // The most snapshots. `usage` gives no figure for them.
+  int64 max_snapshots = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most subnets. `usage` gives no figure for them.
+  int64 max_subnets = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most security groups. `usage` gives no figure for them.
+  int64 max_security_groups = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most network ACLs. `usage` gives no figure for them.
+  int64 max_acls = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most route tables. `usage` gives no figure for them.
+  int64 max_route_tables = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most NAT gateways. `usage` gives no figure for them.
+  int64 max_nat_gateways = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most internet gateways. `usage` gives no figure for them.
+  int64 max_internet_gateways = 19 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most network load balancers. `usage` gives no figure for them.
+  int64 max_load_balancers = 20 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most target groups. `usage` gives no figure for them.
+  int64 max_target_groups = 21 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most VPN gateways. `usage` gives no figure for them.
+  int64 max_vpn_gateways = 22 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most customer gateways. `usage` gives no figure for them.
+  int64 max_customer_gateways = 23 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most VPN connections. `usage` gives no figure for them.
+  int64 max_vpn_connections = 24 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most object storage buckets that aren't deleted. Checked for each
+  // region on its own. `usage` gives no figure for them.
+  int64 max_buckets = 25 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The most Managed Kubernetes clusters, in every state until they are gone.
+  // Checked for each region on its own. `usage` gives no figure for them.
+  int64 max_clusters = 26 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // How much of the limits the organization's projects use together, for the
+  // kinds of resource QuotaUsage has a figure for.
   QuotaUsage usage = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
@@ -113,13 +158,73 @@ message ProjectQuota {
   // for each region on its own.
   optional int64 max_database_storage_gib = 12 [(google.api.field_behavior) = OPTIONAL];
 
-  // How much of each budget the project uses.
+  // The most snapshots; unset means no budget. `usage` gives no figure for
+  // them.
+  optional int64 max_snapshots = 13 [(google.api.field_behavior) = OPTIONAL];
+
+  // The most subnets; unset means no budget. `usage` gives no figure for them.
+  optional int64 max_subnets = 14 [(google.api.field_behavior) = OPTIONAL];
+
+  // The most security groups; unset means no budget. `usage` gives no figure
+  // for them.
+  optional int64 max_security_groups = 15 [(google.api.field_behavior) = OPTIONAL];
+
+  // The most network ACLs; unset means no budget. `usage` gives no figure for
+  // them.
+  optional int64 max_acls = 16 [(google.api.field_behavior) = OPTIONAL];
+
+  // The most route tables; unset means no budget. `usage` gives no figure for
+  // them.
+  optional int64 max_route_tables = 17 [(google.api.field_behavior) = OPTIONAL];
+
+  // The most NAT gateways; unset means no budget. `usage` gives no figure for
+  // them.
+  optional int64 max_nat_gateways = 18 [(google.api.field_behavior) = OPTIONAL];
+
+  // The most internet gateways; unset means no budget. `usage` gives no
+  // figure for them.
+  optional int64 max_internet_gateways = 19 [(google.api.field_behavior) = OPTIONAL];
+
+  // The most network load balancers; unset means no budget. `usage` gives no
+  // figure for them.
+  optional int64 max_load_balancers = 20 [(google.api.field_behavior) = OPTIONAL];
+
+  // The most target groups; unset means no budget. `usage` gives no figure
+  // for them.
+  optional int64 max_target_groups = 21 [(google.api.field_behavior) = OPTIONAL];
+
+  // The most VPN gateways; unset means no budget. `usage` gives no figure for
+  // them.
+  optional int64 max_vpn_gateways = 22 [(google.api.field_behavior) = OPTIONAL];
+
+  // The most customer gateways; unset means no budget. `usage` gives no
+  // figure for them.
+  optional int64 max_customer_gateways = 23 [(google.api.field_behavior) = OPTIONAL];
+
+  // The most VPN connections; unset means no budget. `usage` gives no figure
+  // for them.
+  optional int64 max_vpn_connections = 24 [(google.api.field_behavior) = OPTIONAL];
+
+  // The most object storage buckets that aren't deleted; unset means no
+  // budget. Checked for each region on its own. `usage` gives no figure for
+  // them.
+  optional int64 max_buckets = 25 [(google.api.field_behavior) = OPTIONAL];
+
+  // The most Managed Kubernetes clusters, in every state until they are gone;
+  // unset means no budget. Checked for each region on its own. `usage` gives
+  // no figure for them.
+  optional int64 max_clusters = 26 [(google.api.field_behavior) = OPTIONAL];
+
+  // How much the project uses, with or without a budget, for the kinds of
+  // resource QuotaUsage has a figure for.
   QuotaUsage usage = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// How many of each kind of resource are held. Counted continuously, so a
-// resource just created or deleted can take up to half a minute to show;
-// a limit is enforced on the exact count.
+// How much of the resources a quota limits is held. Not every limit has a
+// figure here: snapshots, buckets, clusters, and the network's resources other
+// than VPCs and floating IPs have none. Counted continuously, so a resource
+// just created or deleted can take up to half a minute to show; a limit is
+// enforced on the exact count.
 message QuotaUsage {
   // Instances that aren't terminated.
   int64 instances = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
